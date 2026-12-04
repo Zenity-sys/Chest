@@ -45,7 +45,8 @@ namespace Chest
     {
         public const int IconBox = 32;
         public const int IconGap = 4;
-        static readonly Color Well = Color.FromArgb(13, 23, 32);
+        // Same colour as the panel. A lighter well read as a square behind each icon.
+        static readonly Color Well = KavrosTheme.Bg;
         static readonly Color RowLine = Color.FromArgb(25, 40, 51);
         static readonly Color Mint = Color.FromArgb(135, 220, 181);
         static Bitmap crest;
@@ -159,13 +160,14 @@ namespace Chest
             }
             else
             {
-                int cell = icon + 2;
-                if (labelWidth + 6 > cell) cell = labelWidth + 6;
+                // A real slot: the icon keeps its size, and the stack number sits in the corner.
+                int text = Math.Max(0, labelWidth);
+                int cell = Math.Max(icon + 16, text + 8);
                 face.CellW = cell;
-                face.CellH = icon + 2;
+                face.CellH = icon + 14;
                 face.Columns = Math.Max(1, usable / face.CellW);
                 int rows = count <= 0 ? 0 : (count + face.Columns - 1) / face.Columns;
-                face.ContentHeight = rows * face.CellH;
+                face.ContentHeight = rows * face.CellH + 8;
             }
             return face;
         }
@@ -236,7 +238,7 @@ namespace Chest
 
             string chip = logged ? "CASKET LOGGED" : "WATCHING";
             DrawChip(g, bounds.X + 12, bounds.Y + 8, chip, logged);
-            string detailText = string.IsNullOrEmpty(detail) ? (caskets > 0 ? "Opening " + caskets : "Open a clue casket") : detail;
+            string detailText = string.IsNullOrEmpty(detail) ? (caskets > 0 ? "Ready for the next casket" : "Open a clue casket") : detail;
             using (Brush ink = new SolidBrush(KavrosTheme.Text))
                 g.DrawString(detailText, KavrosTheme.Ui(9F, false), ink, bounds.X + 12, bounds.Y + 30);
             DrawFlat(g, face.GridToggle, "Grid", mode != "list", hot == 4, down == 4);
@@ -541,15 +543,13 @@ namespace Chest
                 SlotView slot = slots[i];
                 int col = i % face.Columns;
                 int row = i / face.Columns;
-                int x = face.Well.X + col * face.CellW;
-                int y = face.Well.Y + row * face.CellH - scroll;
+                int x = face.Well.X + 6 + col * face.CellW;
+                int y = face.Well.Y + 6 + row * face.CellH - scroll;
                 if (y > face.Well.Bottom || y + face.CellH < face.Well.Top) continue;
-                Rectangle cell = new Rectangle(x, y, face.CellW, face.CellH);
-                Region kept = g.Clip;
-                g.SetClip(cell, CombineMode.Intersect);
-                DrawSprite(g, slot.Image, new Rectangle(x, y, icon, icon), icon);
+                int ix = x + 2;
+                int iy = y + 2;
+                DrawSprite(g, slot.Image, new Rectangle(ix, iy, icon, icon), icon);
                 DrawCount(g, slot.Quantity, x + 1, y);
-                g.Clip = kept;
             }
             g.PixelOffsetMode = PixelOffsetMode.Default;
             g.Clip = old;
@@ -586,7 +586,7 @@ namespace Chest
         static Font CountFont()
         {
             if (countFont != null) return countFont;
-            try { countFont = new Font("Tahoma", 7.5F, FontStyle.Bold, GraphicsUnit.Point); }
+            try { countFont = new Font("Tahoma", 7F, FontStyle.Bold, GraphicsUnit.Point); }
             catch (Exception) { countFont = null; }
             if (countFont == null)
             {
@@ -712,9 +712,7 @@ namespace Chest
             using (Pen edge = new Pen(Color.FromArgb(36, 56, 74))) g.DrawRectangle(edge, bounds.X, bounds.Y, bounds.Width - 1, bounds.Height - 1);
             using (Brush title = new SolidBrush(KavrosTheme.Gold))
                 g.DrawString("What's new", KavrosTheme.Display(16F), title, bounds.X + 20, bounds.Y + 16);
-            using (Brush soft = new SolidBrush(KavrosTheme.TextSoft))
-                g.DrawString(AppBranding.FullVersion, KavrosTheme.Ui(9F, false), soft, bounds.X + 22, bounds.Y + 44);
-            Rectangle body = new Rectangle(bounds.X + 20, bounds.Y + 72, Math.Max(40, bounds.Width - 40), Math.Max(40, bounds.Height - 132));
+            Rectangle body = new Rectangle(bounds.X + 20, bounds.Y + 52, Math.Max(40, bounds.Width - 40), Math.Max(40, bounds.Height - 112));
             using (Brush ink = new SolidBrush(KavrosTheme.Text))
                 g.DrawString(notes ?? "", KavrosTheme.Ui(9F, false), ink, body);
             DrawFlat(g, WhatsNewButton(bounds), "Got it", true, false, false);

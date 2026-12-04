@@ -612,7 +612,7 @@ namespace Chest
                 selected = chosen.Handle;
                 selectedPid = chosen.ProcessId;
                 clientLabel.Text = "|  " + chosen.Display;
-                Say("Opening " + book.Caskets);
+                Say(book.Caskets > 0 ? "Ready for the next casket" : "Open a clue casket");
             }
             else if (windows.Items.Count > 0) windows.SelectedIndex = 0;
             else
@@ -633,7 +633,7 @@ namespace Chest
             session.Reset();
             clientEpoch++;
             clientLabel.Text = window == null ? "|" : "|  " + window.Display;
-            Say(window == null ? "Looking for the game window." : "Opening " + book.Caskets);
+            Say(window == null ? "Looking for the game window." : (book.Caskets > 0 ? "Ready for the next casket" : "Open a clue casket"));
         }
 
         void Watch()
@@ -836,7 +836,7 @@ namespace Chest
             else if (action == "replaced") book.ReplaceLast(lines, shot.Value);
             else book.Commit(lines, shot.Value);
             RefreshGrid();
-            Say(book.Caskets > 0 ? "Opening " + book.Caskets : "Open a clue casket");
+            Say(book.Caskets > 0 ? "Ready for the next casket" : "Open a clue casket");
         }
 
         void QueueLookup(string id, byte[] cleaned, int width, int height, int seenQuantity)

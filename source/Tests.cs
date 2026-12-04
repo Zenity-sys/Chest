@@ -837,6 +837,25 @@ namespace Chest
                 RenderPanel(one, 0, 0, false, "/opt/cursor/artifacts/water-talisman-grid.png");
                 DisposeSlots(one);
             }
+            string[] mixedFiles = new string[] {
+                "water-talisman.png", "earth-talisman.png", "fire-talisman.png",
+                "coins.png", "yew-seed.png", "dragon-helm.png"
+            };
+            string[] mixedNames = new string[] {
+                "Water talisman", "Earth talisman", "Fire talisman",
+                "Coins", "Yew seed", "Dragon helm"
+            };
+            long[] mixedQty = new long[] { 1, 1, 1, 200000, 5, 1 };
+            List<SlotView> mixed = new List<SlotView>();
+            for (int i = 0; i < mixedFiles.Length; i++)
+            {
+                Frame frame = FramePng.Decode(Path.Combine(root, "assets", "icons", mixedFiles[i]));
+                if (frame == null) continue;
+                mixed.Add(Slot(mixedNames[i], mixedQty[i], BitmapOf(frame.Bgra, frame.Width, frame.Height)));
+            }
+            Check(mixed.Count == 6, "mixed grid has six real items (" + mixed.Count + ")");
+            RenderPanel(mixed, 216850, 4, true, "/opt/cursor/artifacts/grid-mixed.png");
+            DisposeSlots(mixed);
         }
 
         static void ProofShots(string root)
@@ -946,7 +965,7 @@ namespace Chest
                 using (Bitmap bitmap = new Bitmap(420, 560))
                 using (Graphics g = Graphics.FromImage(bitmap))
                 {
-                    string detail = caskets > 0 ? "Opening " + caskets : "Open a clue casket";
+                    string detail = caskets > 0 ? "Ready for the next casket" : "Open a clue casket";
                     ChestFace.Draw(g, new Rectangle(0, 0, bitmap.Width, bitmap.Height), slots, 0, value, caskets, -1, -1, false, 32, ChestFace.IconGap, null, 0, 0, "grid", false, null, detail, logged, false);
                     WritePng(bitmap, path);
                 }
