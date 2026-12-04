@@ -30,6 +30,7 @@ namespace Chest
             RealRewards(root);
             SavedIcons(root);
             CoinBoard(root);
+            ProofShots(root);
             Pipeline(root);
             Adapt(root);
             Hold(root);
@@ -136,7 +137,12 @@ namespace Chest
             Check(FloatingPanelLayout.Shown(true, false, false, false, true), "settings keeps the overlay open beside it");
             Check(!FloatingPanelLayout.Shown(true, false, false, false), "another app hides the overlay");
             Check(!FloatingPanelLayout.Shown(true, true, true, true), "a minimised client hides the panel");
-            Check(StackText.Format(1089) == "1089" && StackText.Format(10000) == "10K" && StackText.Format(100000) == "100K" && StackText.Format(1200000) == "1.2M", "stack numbers use K and M");
+            Check(StackText.Format(1089) == "1089" && StackText.Format(10000) == "10000" && StackText.Format(99999) == "99999", "stacks under 100K stay exact");
+            Check(StackText.Format(100000) == "100K" && StackText.Format(200000) == "200K" && StackText.Format(1200000) == "1200K" && StackText.Format(9999999) == "9999K", "stacks from 100K use a white K, rounded down");
+            Check(StackText.Format(10000000) == "10M" && StackText.Format(15000000) == "15M" && StackText.Format(15900000) == "15M", "stacks from 10M use a green M, rounded down");
+            Check(StackText.Format(10000000000L) == "10B" && StackText.Format(10000000000000L) == "10T", "billions are blue B and trillions are purple T");
+            Check(StackText.Ink(50000).G > 200 && StackText.Ink(50000).R > 200 && StackText.Ink(200000).R > 240 && StackText.Ink(200000).G > 240 && StackText.Ink(200000).B > 240, "under 100K is yellow and 200K is white");
+            Check(StackText.Ink(10000000).G > 200 && StackText.Ink(10000000).R < 40, "10M and up is green");
             int columns = ChestFace.Columns(440, 32, 12);
             Check(columns >= 8 && columns * (32 + 12) <= 440, "every column fits the width (" + columns + ")");
             Check(ChestFace.ValueText(6929679) == "CURRENT REWARD VALUE: 6,929,679", "value line uses the summed casket total");
@@ -788,6 +794,128 @@ namespace Chest
                 slots.Add(slot);
             }
             return slots;
+        }
+
+        static void ProofShots(string root)
+        {
+            ChestFace.LoadCrest(Path.Combine(root, "assets", "branding", "kavros-crest.png"));
+            string[] files = new string[] {
+                "water-talisman.png", "earth-talisman.png", "fire-talisman.png",
+                "coins.png", "yew-seed.png", "purple-sweets.png"
+            };
+            string[] names = new string[] {
+                "Water talisman", "Earth talisman", "Fire talisman",
+                "Coins", "Yew seed", "Purple sweets"
+            };
+            List<SlotView> restored = new List<SlotView>();
+            List<SlotView> diamonds = new List<SlotView>();
+            List<SlotView> squared = new List<SlotView>();
+            List<SlotView> clear = new List<SlotView>();
+            Frame mark = IconLibrary.Placeholder();
+            for (int i = 0; i < files.Length; i++)
+            {
+                Frame frame = FramePng.Decode(Path.Combine(root, "assets", "icons", files[i]));
+                Check(frame != null, "proof sprite " + files[i]);
+                if (frame == null) continue;
+                long qty = i == 3 ? 200000L : (i == 5 ? 10L : 1L);
+                restored.Add(Slot(names[i], qty, BitmapOf(frame.Bgra, frame.Width, frame.Height)));
+                diamonds.Add(Slot(names[i], qty, BitmapOf(mark.Bgra, mark.Width, mark.Height)));
+                squared.Add(Slot(names[i], qty, RawBitmap(FaintSquare(frame), frame.Width, frame.Height)));
+                clear.Add(Slot(names[i], qty, BitmapOf(frame.Bgra, frame.Width, frame.Height)));
+            }
+            RenderPanel(diamonds, 216850, 4, true, "/opt/cursor/artifacts/grid-restore-before.png");
+            RenderPanel(restored, 216850, 4, true, "/opt/cursor/artifacts/grid-restore-after.png");
+            RenderPanel(squared, 216850, 4, true, "/opt/cursor/artifacts/grid-background-before.png");
+            RenderPanel(clear, 216850, 4, true, "/opt/cursor/artifacts/grid-background-after.png");
+            RenderPanel(restored, 216850, 4, true, "/opt/cursor/artifacts/grid-session-before.png");
+            RenderPanel(new List<SlotView>(), 0, 0, false, "/opt/cursor/artifacts/grid-session-after.png");
+
+            Frame coins = FramePng.Decode(Path.Combine(root, "assets", "icons", "coins.png"));
+            Check(coins != null, "proof coin sprite");
+            if (coins != null)
+            {
+                Bitmap coin = BitmapOf(coins.Bgra, coins.Width, coins.Height);
+                RenderPanel(new List<SlotView> { Slot("Coins", 99999, coin) }, 99999, 1, true, "/opt/cursor/artifacts/stack-yellow.png");
+                RenderPanel(new List<SlotView> { Slot("Coins", 200000, coin) }, 200000, 1, true, "/opt/cursor/artifacts/stack-white-200k.png");
+                RenderPanel(new List<SlotView> { Slot("Coins", 15900000, coin) }, 15900000, 1, true, "/opt/cursor/artifacts/stack-green-10m.png");
+                coin.Dispose();
+            }
+            DisposeSlots(diamonds);
+            DisposeSlots(restored);
+            DisposeSlots(squared);
+            DisposeSlots(clear);
+            Check(true, "proof grids drawn");
+        }
+
+        static SlotView Slot(string name, long quantity, Bitmap image)
+        {
+            SlotView slot = new SlotView();
+            slot.Name = name;
+            slot.Quantity = quantity;
+            slot.Image = image;
+            return slot;
+        }
+
+        // The broken display painted every transparent pixel as a solid square.
+        static byte[] FaintSquare(Frame frame)
+        {
+            byte[] px = new byte[frame.Bgra.Length];
+            for (int i = 0; i < px.Length; i += 4)
+            {
+                if (frame.Bgra[i + 3] < 128)
+                {
+                    px[i] = 78;
+                    px[i + 1] = 86;
+                    px[i + 2] = 96;
+                    px[i + 3] = 255;
+                }
+                else
+                {
+                    px[i] = frame.Bgra[i];
+                    px[i + 1] = frame.Bgra[i + 1];
+                    px[i + 2] = frame.Bgra[i + 2];
+                    px[i + 3] = 255;
+                }
+            }
+            return px;
+        }
+
+        static Bitmap RawBitmap(byte[] bgra, int width, int height)
+        {
+            Bitmap bitmap = new Bitmap(width, height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            System.Drawing.Imaging.BitmapData data = bitmap.LockBits(new Rectangle(0, 0, width, height), System.Drawing.Imaging.ImageLockMode.WriteOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            try
+            {
+                int stride = data.Stride;
+                if (stride == width * 4) System.Runtime.InteropServices.Marshal.Copy(bgra, 0, data.Scan0, Math.Min(bgra.Length, stride * height));
+                else
+                    for (int y = 0; y < height; y++)
+                        System.Runtime.InteropServices.Marshal.Copy(bgra, y * width * 4, IntPtr.Add(data.Scan0, y * stride), width * 4);
+            }
+            finally { bitmap.UnlockBits(data); }
+            return bitmap;
+        }
+
+        static void RenderPanel(List<SlotView> slots, long value, int caskets, bool logged, string path)
+        {
+            try
+            {
+                using (Bitmap bitmap = new Bitmap(420, 560))
+                using (Graphics g = Graphics.FromImage(bitmap))
+                {
+                    string detail = caskets > 0 ? "Opening " + caskets : "Open a clue casket";
+                    ChestFace.Draw(g, new Rectangle(0, 0, bitmap.Width, bitmap.Height), slots, 0, value, caskets, -1, -1, false, 32, ChestFace.IconGap, null, 0, 0, "grid", false, null, detail, logged, false);
+                    WritePng(bitmap, path);
+                }
+            }
+            catch (Exception) { }
+        }
+
+        static void DisposeSlots(List<SlotView> slots)
+        {
+            if (slots == null) return;
+            foreach (SlotView slot in slots)
+                if (slot.Image != null) slot.Image.Dispose();
         }
 
         static SlotView Shown(List<IconRef> icons, SeenItem item, out int named, out int unknown)

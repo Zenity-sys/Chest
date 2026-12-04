@@ -7,6 +7,7 @@
 - A flat square behind an icon is removed, so only the item shows.
 - A low-confidence match stays Unknown instead of taking the wrong name.
 - The coin icon shows one number, the running total, and stack labels stay inside their own cells.
+- Every stack count uses the RuneScape truncation colours: yellow under 100K, white with a K from 100K, green with an M from 10M, then blue B and purple T. The number is always rounded down.
 
 ## 0.6.8
 

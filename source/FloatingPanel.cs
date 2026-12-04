@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Globalization;
 
 namespace Chest
 {
@@ -42,20 +43,29 @@ namespace Chest
         }
     }
 
+    // RuneScape stack truncation. The number is always rounded down.
+    // https://runescape.wiki/w/Stackable_items
     internal static class StackText
     {
         public static string Format(long quantity)
         {
-            if (quantity >= 1000000) return Trim(quantity / 1000000.0) + "M";
-            if (quantity >= 10000) return Trim(quantity / 1000.0) + "K";
-            return quantity.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (quantity < 0) quantity = 0;
+            if (quantity >= 10000000000000000L) return (quantity / 1000000000000000L).ToString(CultureInfo.InvariantCulture) + "Q";
+            if (quantity >= 10000000000000L) return (quantity / 1000000000000L).ToString(CultureInfo.InvariantCulture) + "T";
+            if (quantity >= 10000000000L) return (quantity / 1000000000L).ToString(CultureInfo.InvariantCulture) + "B";
+            if (quantity >= 10000000L) return (quantity / 1000000L).ToString(CultureInfo.InvariantCulture) + "M";
+            if (quantity >= 100000L) return (quantity / 1000L).ToString(CultureInfo.InvariantCulture) + "K";
+            return quantity.ToString(CultureInfo.InvariantCulture);
         }
 
-        static string Trim(double value)
+        public static Color Ink(long quantity)
         {
-            string text = value.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
-            if (text.EndsWith(".0")) text = text.Substring(0, text.Length - 2);
-            return text;
+            if (quantity >= 10000000000000000L) return Color.FromArgb(255, 128, 0);
+            if (quantity >= 10000000000000L) return Color.FromArgb(196, 64, 255);
+            if (quantity >= 10000000000L) return Color.FromArgb(80, 160, 255);
+            if (quantity >= 10000000L) return Color.FromArgb(0, 255, 0);
+            if (quantity >= 100000L) return Color.White;
+            return Color.FromArgb(255, 255, 0);
         }
     }
 }

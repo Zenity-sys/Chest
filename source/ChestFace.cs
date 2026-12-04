@@ -524,7 +524,8 @@ namespace Chest
                     }
                     string qty = StackText.Format(slot.Quantity);
                     SizeF size = g.MeasureString(qty, KavrosTheme.Ui(9F, true));
-                    g.DrawString(qty, KavrosTheme.Ui(9F, true), ink, face.Well.Right - 12 - size.Width, y + 4);
+                    using (Brush qtyInk = new SolidBrush(StackText.Ink(slot.Quantity)))
+                        g.DrawString(qty, KavrosTheme.Ui(9F, true), qtyInk, face.Well.Right - 12 - size.Width, y + 4);
                 }
             }
             g.Clip = old;
@@ -547,7 +548,7 @@ namespace Chest
                 Region kept = g.Clip;
                 g.SetClip(cell, CombineMode.Intersect);
                 DrawSprite(g, slot.Image, new Rectangle(x, y, icon, icon), icon);
-                DrawCount(g, StackText.Format(slot.Quantity), x + 1, y);
+                DrawCount(g, slot.Quantity, x + 1, y);
                 g.Clip = kept;
             }
             g.PixelOffsetMode = PixelOffsetMode.Default;
@@ -595,16 +596,17 @@ namespace Chest
             return countFont;
         }
 
-        static void DrawCount(Graphics g, string text, float x, float y)
+        static void DrawCount(Graphics g, long quantity, float x, float y)
         {
+            string text = StackText.Format(quantity);
             TextRenderingHint hint = g.TextRenderingHint;
             g.TextRenderingHint = TextRenderingHint.SingleBitPerPixelGridFit;
             Font font = CountFont();
             using (Brush shadow = new SolidBrush(Color.Black))
-            using (Brush yellow = new SolidBrush(Color.FromArgb(255, 255, 0)))
+            using (Brush ink = new SolidBrush(StackText.Ink(quantity)))
             {
                 g.DrawString(text, font, shadow, x + 1, y + 1);
-                g.DrawString(text, font, yellow, x, y);
+                g.DrawString(text, font, ink, x, y);
             }
             g.TextRenderingHint = hint;
         }
