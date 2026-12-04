@@ -214,8 +214,8 @@ cat-staff.png|Cat staff|cat-staff|show
 chaos-rune.png|Chaos rune|chaos-rune|show
 clocktower-teleport.png|Clocktower Teleport|clocktower-teleport|show
 coins-1000.png|Coins|coins|match
-coins-10000.png|Coins|coins|show
-coins.png|Coins|coins|match
+coins-10000.png|Coins|coins|match
+coins.png|Coins|coins|show
 coral-crossbow.png|Coral crossbow|coral-crossbow|show
 cosmic-rune.png|Cosmic rune|cosmic-rune|show
 costume-skipping-ticket.png|Costume skipping ticket|costume-skipping-ticket|show

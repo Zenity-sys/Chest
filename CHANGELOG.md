@@ -1,3 +1,13 @@
+## 0.6.9
+
+- A reward is logged only after its item count and signature stay still for a few frames, so a casket that is still loading is not counted twice. A reroll replaces that pending casket.
+- Once a reward is logged, hovering, alt-tabbing, or the window disappearing and coming back does not log it again. A different value, or a new casket, does.
+- Reopening Chest starts a blank session. History and the lifetime chest are kept.
+- Icons saved from an earlier session resolve again, including unknown crops and wiki sprites, instead of yellow diamonds.
+- A flat square behind an icon is removed, so only the item shows.
+- A low-confidence match stays Unknown instead of taking the wrong name.
+- The coin icon shows one number, the running total, and stack labels stay inside their own cells.
+
 ## 0.6.8
 
 - More reward icons are recognised, including stack sizes of holy biscuits, yew seeds, purple sweets, and onyx bolt tips, and a noted item is unwrapped before it is named.

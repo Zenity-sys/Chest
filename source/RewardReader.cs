@@ -904,30 +904,32 @@ namespace Chest
         };
     }
 
-    // opened: a new casket. The window just appeared, or it stayed open and the
-    // items or value settled on something new without a one-step reroll.
-    // replaced: REROLL REWARD (n) fell by exactly one on this same window.
-    // closed: the window has been gone long enough that the next one is new.
+    // opened: a new casket, after its item count and signature have held still.
+    // replaced: REROLL REWARD (n) fell by one. The pending casket is swapped,
+    // it is not counted again.
+    // closed: the window has been gone long enough that the next one can be new.
+    // A logged reward stays logged. Hover, alt-tab, and the window blinking
+    // do not add another casket. A different value, or a new casket, does.
     internal sealed class RewardSession
     {
         public int MissesBeforeClose = 8;
         public int CloseAfterMilliseconds = 450;
-        public int RerollMemoryMilliseconds = 3000;
-        public int CompletionMilliseconds = 300;
-        public int RerollFixMilliseconds = 500;
+        public int StableMilliseconds = 400;
+        public int StableFrames = 4;
         public bool Open;
         public System.Func<int> Clock;
         int misses;
         int missAt;
         int heldCharges = -1;
-        int closedAt;
-        bool haveClosedAt;
-        int loggedAt;
-        bool openedInPlace;
-        bool rerollPending;
-        string logged = "";
-        string returnMark = "";
-        int returnSeen;
+        bool locked;
+        long lockedValue;
+        string lockedMark = "";
+        bool havePending;
+        string pendingKey = "";
+        int pendingCharges = -2;
+        int pendingFrames;
+        int pendingSince;
+        bool pendingReplace;
 
         int Now()
         {
@@ -938,19 +940,60 @@ namespace Chest
         int Elapsed(int start)
         {
             int elapsed = unchecked(Now() - start);
-            if (elapsed < 0) return RerollMemoryMilliseconds;
+            if (elapsed < 0) return StableMilliseconds;
             return elapsed;
         }
 
-        void Remember(int charges, string mark, bool inPlace, bool opened)
+        void LockIn(int charges, string mark, bool opened)
         {
             // A new casket clears a stale count, even when this frame could not read n.
             if (opened) heldCharges = charges;
             else if (charges >= 0) heldCharges = charges;
-            logged = mark ?? "";
-            loggedAt = Now();
-            openedInPlace = inPlace;
-            rerollPending = false;
+            locked = true;
+            lockedMark = mark ?? "";
+            lockedValue = MarkValue(lockedMark);
+            pendingReplace = false;
+        }
+
+        void ClearPending()
+        {
+            havePending = false;
+            pendingKey = "";
+            pendingCharges = -2;
+            pendingFrames = 0;
+            pendingSince = 0;
+        }
+
+        // Same logged reward, even when a hover or a flicker rewrites a slot.
+        bool SameLocked(string mark)
+        {
+            if (!locked) return false;
+            long value = MarkValue(mark);
+            if (lockedValue > 0 && value == lockedValue) return true;
+            if (lockedValue <= 0 && value <= 0)
+                return mark == lockedMark || SameReward(lockedMark, mark);
+            return false;
+        }
+
+        // Item count and the sorted signature. Either one changing restarts the wait.
+        static string StableKey(string mark)
+        {
+            if (string.IsNullOrEmpty(mark)) return "0#0";
+            string[] parts = mark.Split('|');
+            List<string> items = new List<string>();
+            for (int i = 1; i < parts.Length; i++)
+                if (parts[i].Length > 0) items.Add(parts[i]);
+            items.Sort(StringComparer.Ordinal);
+            StringBuilder built = new StringBuilder();
+            built.Append(parts[0]);
+            built.Append('#');
+            built.Append(items.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            for (int i = 0; i < items.Count; i++)
+            {
+                built.Append('|');
+                built.Append(items[i]);
+            }
+            return built.ToString();
         }
 
         internal static bool SameReward(string logged, string mark)
@@ -1012,90 +1055,52 @@ namespace Chest
                 if (misses == 0) missAt = Now();
                 misses++;
                 int elapsed = Elapsed(missAt);
-                // A hover or a bad grab blinks for a frame or two. That is not a close.
+                // A hover or a bad grab blinks for a frame or two. That is not a close,
+                // and it does not throw away a reward that is still settling.
                 if (misses >= MissesBeforeClose || elapsed >= CloseAfterMilliseconds)
                 {
                     Open = false;
                     misses = 0;
-                    closedAt = Now();
-                    haveClosedAt = true;
+                    ClearPending();
                     return "closed";
                 }
                 return "none";
             }
             misses = 0;
             mark = mark ?? "";
-            if (rerollPending && mark.Length > 0 && mark != logged)
+            Open = true;
+            bool reroll = Dropped(charges);
+            // Locked rewards ignore hover, alt-tab, and the window coming back.
+            if (locked && !reroll && SameLocked(mark))
             {
-                Open = true;
-                Remember(charges, mark, false, false);
-                return "replaced";
+                ClearPending();
+                if (charges >= 0) heldCharges = charges;
+                return "none";
             }
-            if (Dropped(charges))
+            string key = StableKey(mark);
+            bool chargeChanged = charges >= 0 && pendingCharges >= 0 && charges != pendingCharges;
+            bool changed = !havePending || pendingKey != key || chargeChanged;
+            if (changed)
             {
-                int since = haveClosedAt ? Elapsed(closedAt) : 0;
-                bool live = Open || since <= RerollMemoryMilliseconds;
-                if (live && (mark.Length == 0 || mark == logged))
-                {
-                    // The button changed before the new items were drawn.
-                    if (openedInPlace && Elapsed(loggedAt) <= RerollFixMilliseconds)
-                    {
-                        Open = true;
-                        Remember(charges, mark, false, false);
-                        return "coalesce";
-                    }
-                    if (charges >= 0) heldCharges = charges;
-                    rerollPending = true;
-                    return "none";
-                }
-                if (live)
-                {
-                    Open = true;
-                    Remember(charges, mark, false, false);
-                    return "replaced";
-                }
+                havePending = mark.Length > 0;
+                pendingKey = key;
+                pendingCharges = charges;
+                pendingFrames = 1;
+                pendingSince = Now();
+                if (reroll) pendingReplace = true;
+                else if (charges >= 0 && heldCharges >= 0 && charges > heldCharges) pendingReplace = false;
+                return "none";
             }
-            if (!Open)
-            {
-                // Same items and value, even if one stack digit flickered.
-                if (SameReward(logged, mark) || (!string.IsNullOrEmpty(logged) && mark == logged))
-                {
-                    Open = true;
-                    returnSeen = 0;
-                    returnMark = "";
-                    if (charges >= 0) heldCharges = charges;
-                    return "none";
-                }
-                // A window uncovering the client can flash one bad frame. Wait for a second read.
-                if (haveClosedAt && !string.IsNullOrEmpty(logged))
-                {
-                    if (mark == returnMark) returnSeen++;
-                    else { returnMark = mark; returnSeen = 1; }
-                    if (returnSeen < 2) return "none";
-                    Open = true;
-                    returnSeen = 0;
-                    returnMark = "";
-                    Remember(charges, mark, false, true);
-                    return "opened";
-                }
-                Open = true;
-                Remember(charges, mark, false, true);
-                return "opened";
-            }
-            if (charges >= 0 && !rerollPending) heldCharges = charges;
-            if (SameReward(logged, mark)) return "none";
-            if (mark.Length == 0 || mark == logged) return "none";
-            long loggedValue = MarkValue(logged);
-            long nextValue = MarkValue(mark);
-            bool sameValue = loggedValue > 0 && loggedValue == nextValue && Elapsed(loggedAt) <= CompletionMilliseconds;
-            bool sameCount = charges < 0 || charges == heldCharges;
-            if (sameValue && sameCount)
-            {
-                Remember(charges, mark, false, false);
-                return "replaced";
-            }
-            Remember(charges, mark, true, true);
-            return "opened";
+            pendingFrames++;
+            if (charges >= 0) pendingCharges = charges;
+            if (reroll) pendingReplace = true;
+            if (pendingFrames < StableFrames || Elapsed(pendingSince) < StableMilliseconds)
+                return "none";
+            // A reroll swaps the casket that is waiting. It does not add one.
+            string action = pendingReplace ? "replaced" : "opened";
+            LockIn(charges, mark, action == "opened");
+            ClearPending();
+            return action;
         }
 
         public void Reset()
@@ -1104,14 +1109,11 @@ namespace Chest
             misses = 0;
             missAt = 0;
             heldCharges = -1;
-            closedAt = 0;
-            haveClosedAt = false;
-            loggedAt = 0;
-            openedInPlace = false;
-            rerollPending = false;
-            logged = "";
-            returnMark = "";
-            returnSeen = 0;
+            locked = false;
+            lockedValue = 0;
+            lockedMark = "";
+            pendingReplace = false;
+            ClearPending();
         }
     }
 }

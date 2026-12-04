@@ -197,7 +197,7 @@ namespace Chest
                     string temp = cached + ".part";
                     using (WebClient client = new WikiClient())
                     {
-                        client.Headers["User-Agent"] = "Chest/0.6.8 (reward logger)";
+                        client.Headers["User-Agent"] = "Chest/0.6.9 (reward logger)";
                         client.DownloadFile(url, temp);
                     }
                     if (!IsPng(temp))
@@ -216,6 +216,40 @@ namespace Chest
                     return null;
                 }
             }
+        }
+
+        // A name learned last session lives in the wiki cache. History and a restored
+        // line both ask here, not only the live lookup.
+        public static string FindCached(string id, string name)
+        {
+            if (string.IsNullOrEmpty(CacheDirectory) || !Directory.Exists(CacheDirectory)) return null;
+            string[] keys = new string[] { IconLibrary.Slug(id), IconLibrary.Slug(name) };
+            for (int i = 0; i < keys.Length; i++)
+            {
+                if (string.IsNullOrEmpty(keys[i])) continue;
+                string path = Path.Combine(CacheDirectory, keys[i] + ".png");
+                if (IsPng(path)) return path;
+            }
+            try
+            {
+                foreach (string meta in Directory.GetFiles(CacheDirectory, "*.txt"))
+                {
+                    if (string.Equals(Path.GetFileName(meta), "schema.txt", StringComparison.OrdinalIgnoreCase)) continue;
+                    string first = "";
+                    using (System.IO.StreamReader reader = new System.IO.StreamReader(meta))
+                    {
+                        string line = reader.ReadLine();
+                        if (line != null) first = line.Trim();
+                    }
+                    if (first.Length == 0) continue;
+                    bool same = first == name || IconLibrary.Slug(first) == IconLibrary.Slug(name) || IconLibrary.Slug(first) == IconLibrary.Slug(id);
+                    if (!same) continue;
+                    string png = Path.ChangeExtension(meta, ".png");
+                    if (IsPng(png)) return png;
+                }
+            }
+            catch (Exception ex) { CrashLog.Write(ex); }
+            return null;
         }
 
         public static string LocalSprite(WikiHit hit)

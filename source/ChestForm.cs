@@ -56,9 +56,10 @@ namespace Chest
         }
         int IconSize { get { return Grid.Icon > ChestFace.IconBox ? ChestFace.IconBox : Math.Max(16, Grid.Icon); } }
         int HistoryCount { get { return Opens == null ? 0 : Opens.Count; } }
+        int Labels { get { return ChestFace.CountSpan(Slots); } }
         int MaxScroll()
         {
-            return ChestFace.MaxScroll(ClientRectangle, Mode, IconSize, Slots.Count, HistoryOpen, HistoryCount);
+            return ChestFace.MaxScroll(ClientRectangle, Mode, IconSize, Slots.Count, HistoryOpen, HistoryCount, Labels);
         }
         protected override void OnPaintBackground(PaintEventArgs e) { }
         protected override void OnMouseWheel(MouseEventArgs e)
@@ -72,9 +73,9 @@ namespace Chest
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            int hit = ChestFace.Hit(ClientRectangle, e.Location, Mode, IconSize, Slots.Count, HistoryOpen, HistoryCount);
+            int hit = ChestFace.Hit(ClientRectangle, e.Location, Mode, IconSize, Slots.Count, HistoryOpen, HistoryCount, Labels);
             if (hit != hot) { hot = hit; Invalidate(); }
-            int index = ChestFace.HitSlot(ClientRectangle, e.Location, scroll, Mode, IconSize, Slots.Count, HistoryOpen, HistoryCount);
+            int index = ChestFace.HitSlot(ClientRectangle, e.Location, scroll, Mode, IconSize, Slots.Count, HistoryOpen, HistoryCount, Labels);
             SlotView slot = index < 0 ? null : Slots[index];
             string next = slot == null || string.IsNullOrEmpty(slot.Name) ? null : slot.Name + " × " + ChestFace.Group(slot.Quantity);
             if (next != tip || tipAt != e.Location) { tip = next; tipAt = e.Location; Invalidate(); }
@@ -91,13 +92,13 @@ namespace Chest
         {
             base.OnMouseDown(e);
             if (e.Button != MouseButtons.Left) return;
-            down = ChestFace.Hit(ClientRectangle, e.Location, Mode, IconSize, Slots.Count, HistoryOpen, HistoryCount);
+            down = ChestFace.Hit(ClientRectangle, e.Location, Mode, IconSize, Slots.Count, HistoryOpen, HistoryCount, Labels);
             Invalidate();
         }
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
-            int hit = ChestFace.Hit(ClientRectangle, e.Location, Mode, IconSize, Slots.Count, HistoryOpen, HistoryCount);
+            int hit = ChestFace.Hit(ClientRectangle, e.Location, Mode, IconSize, Slots.Count, HistoryOpen, HistoryCount, Labels);
             int was = down;
             down = -1;
             Invalidate();
@@ -905,35 +906,14 @@ namespace Chest
         {
             Bitmap cached;
             if (pictures.TryGetValue(line.Id, out cached)) return cached;
-            IconRef icon = IconLibrary.Resolve(icons, line.Id, line.Name);
-            if (icon != null)
-                return Remember(line.Id, new Frame(icon.Bgra, icon.Width, icon.Height));
-            if (line.Unknown && line.Id != null && line.Id.StartsWith("unknown-") && line.Id.Length > "unknown-".Length)
-            {
-                string file = Path.Combine(book.UnknownDirectory, line.Id.Substring("unknown-".Length) + ".png");
-                Frame frame = File.Exists(file) ? FramePng.Decode(file) : null;
-                if (frame != null)
-                {
-                    byte[] cleaned = Noted.CleanForDisplay(frame.Bgra, frame.Width, frame.Height);
-                    return Remember(line.Id, new Frame(cleaned, frame.Width, frame.Height));
-                }
-            }
+            Frame frame = IconLibrary.LoadSaved(icons, line.Id, line.Name, book.UnknownDirectory);
+            if (frame != null) return Remember(line.Id, frame);
             return Remember(line.Id, IconLibrary.Placeholder());
         }
 
         Bitmap Remember(string id, Frame frame)
         {
-            Bitmap bitmap = new Bitmap(frame.Width, frame.Height, PixelFormat.Format32bppArgb);
-            BitmapData data = bitmap.LockBits(new Rectangle(0, 0, frame.Width, frame.Height), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
-            try
-            {
-                int stride = data.Stride;
-                if (stride == frame.Width * 4) System.Runtime.InteropServices.Marshal.Copy(frame.Bgra, 0, data.Scan0, frame.Bgra.Length);
-                else
-                    for (int y = 0; y < frame.Height; y++)
-                        System.Runtime.InteropServices.Marshal.Copy(frame.Bgra, y * frame.Width * 4, IntPtr.Add(data.Scan0, y * stride), frame.Width * 4);
-            }
-            finally { bitmap.UnlockBits(data); }
+            Bitmap bitmap = FramePng.ToBitmap(frame);
             pictures[id] = bitmap;
             return bitmap;
         }

@@ -97,7 +97,31 @@ namespace Chest
             return text.ToString();
         }
 
+        public static int CountWidth(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return 0;
+            Size size = TextRenderer.MeasureText(text, CountFont(), new Size(400, 40), TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+            return size.Width + 2;
+        }
+
+        public static int CountSpan(IList<SlotView> slots)
+        {
+            int span = 0;
+            if (slots == null) return 0;
+            for (int i = 0; i < slots.Count; i++)
+            {
+                int width = CountWidth(StackText.Format(slots[i].Quantity));
+                if (width > span) span = width;
+            }
+            return span;
+        }
+
         public static FaceLayout Measure(Rectangle bounds, string mode, int icon, int count, bool history, int historyCount)
+        {
+            return Measure(bounds, mode, icon, count, history, historyCount, 0);
+        }
+
+        public static FaceLayout Measure(Rectangle bounds, string mode, int icon, int count, bool history, int historyCount, int labelWidth)
         {
             if (icon > IconBox) icon = IconBox;
             if (icon < 16) icon = 16;
@@ -135,7 +159,9 @@ namespace Chest
             }
             else
             {
-                face.CellW = icon + 2;
+                int cell = icon + 2;
+                if (labelWidth + 6 > cell) cell = labelWidth + 6;
+                face.CellW = cell;
                 face.CellH = icon + 2;
                 face.Columns = Math.Max(1, usable / face.CellW);
                 int rows = count <= 0 ? 0 : (count + face.Columns - 1) / face.Columns;
@@ -146,7 +172,12 @@ namespace Chest
 
         public static int Hit(Rectangle bounds, Point point, string mode, int icon, int count, bool history, int historyCount)
         {
-            FaceLayout face = Measure(bounds, mode, icon, count, history, historyCount);
+            return Hit(bounds, point, mode, icon, count, history, historyCount, 0);
+        }
+
+        public static int Hit(Rectangle bounds, Point point, string mode, int icon, int count, bool history, int historyCount, int labelWidth)
+        {
+            FaceLayout face = Measure(bounds, mode, icon, count, history, historyCount, labelWidth);
             if (face.HistoryButton.Contains(point)) return 0;
             if (face.UndoButton.Contains(point)) return 1;
             if (face.ResetButton.Contains(point)) return 6;
@@ -159,8 +190,13 @@ namespace Chest
 
         public static int HitSlot(Rectangle bounds, Point point, int scroll, string mode, int icon, int count, bool history, int historyCount)
         {
+            return HitSlot(bounds, point, scroll, mode, icon, count, history, historyCount, 0);
+        }
+
+        public static int HitSlot(Rectangle bounds, Point point, int scroll, string mode, int icon, int count, bool history, int historyCount, int labelWidth)
+        {
             if (history || count <= 0) return -1;
-            FaceLayout face = Measure(bounds, mode, icon, count, false, 0);
+            FaceLayout face = Measure(bounds, mode, icon, count, false, 0, labelWidth);
             if (!face.Well.Contains(point)) return -1;
             int x = point.X - face.Well.X;
             int y = point.Y - face.Well.Y + scroll;
@@ -176,7 +212,12 @@ namespace Chest
 
         public static int MaxScroll(Rectangle bounds, string mode, int icon, int count, bool history, int historyCount)
         {
-            FaceLayout face = Measure(bounds, mode, icon, count, history, historyCount);
+            return MaxScroll(bounds, mode, icon, count, history, historyCount, 0);
+        }
+
+        public static int MaxScroll(Rectangle bounds, string mode, int icon, int count, bool history, int historyCount, int labelWidth)
+        {
+            FaceLayout face = Measure(bounds, mode, icon, count, history, historyCount, labelWidth);
             return Math.Max(0, face.ContentHeight - face.Well.Height);
         }
 
@@ -185,10 +226,11 @@ namespace Chest
             if (string.IsNullOrEmpty(mode)) mode = "grid";
             int count = slots == null ? 0 : slots.Count;
             int historyCount = opens == null ? 0 : opens.Count;
+            int labels = CountSpan(slots);
             if (scroll < 0) scroll = 0;
-            int maxScroll = MaxScroll(bounds, mode, icon, count, history, historyCount);
+            int maxScroll = MaxScroll(bounds, mode, icon, count, history, historyCount, labels);
             if (scroll > maxScroll) scroll = maxScroll;
-            FaceLayout face = Measure(bounds, mode, icon, count, history, historyCount);
+            FaceLayout face = Measure(bounds, mode, icon, count, history, historyCount, labels);
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             using (Brush bg = new SolidBrush(KavrosTheme.Bg)) g.FillRectangle(bg, bounds);
 
@@ -501,8 +543,12 @@ namespace Chest
                 int x = face.Well.X + col * face.CellW;
                 int y = face.Well.Y + row * face.CellH - scroll;
                 if (y > face.Well.Bottom || y + face.CellH < face.Well.Top) continue;
+                Rectangle cell = new Rectangle(x, y, face.CellW, face.CellH);
+                Region kept = g.Clip;
+                g.SetClip(cell, CombineMode.Intersect);
                 DrawSprite(g, slot.Image, new Rectangle(x, y, icon, icon), icon);
                 DrawCount(g, StackText.Format(slot.Quantity), x + 1, y);
+                g.Clip = kept;
             }
             g.PixelOffsetMode = PixelOffsetMode.Default;
             g.Clip = old;
@@ -523,9 +569,15 @@ namespace Chest
             int ix = box.X + Math.Max(0, (box.Width - dw) / 2);
             int iy = box.Y + Math.Max(0, (box.Height - dh) / 2);
             InterpolationMode old = g.InterpolationMode;
+            PixelOffsetMode offset = g.PixelOffsetMode;
+            CompositingMode composite = g.CompositingMode;
             g.InterpolationMode = InterpolationMode.NearestNeighbor;
+            g.PixelOffsetMode = PixelOffsetMode.Half;
+            g.CompositingMode = CompositingMode.SourceOver;
             g.DrawImage(image, new Rectangle(ix, iy, dw, dh));
             g.InterpolationMode = old;
+            g.PixelOffsetMode = offset;
+            g.CompositingMode = composite;
         }
 
         static Font countFont;

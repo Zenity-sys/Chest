@@ -28,6 +28,8 @@ namespace Chest
             Fixtures(root);
             Preview(root);
             RealRewards(root);
+            SavedIcons(root);
+            CoinBoard(root);
             Pipeline(root);
             Adapt(root);
             Hold(root);
@@ -42,64 +44,88 @@ namespace Chest
             return n;
         }
 
+        // Advance until the item count and signature have held still.
+        static string Stable(RewardSession session, ref int now, int charges, string mark)
+        {
+            string action = "none";
+            for (int i = 0; i < 8; i++)
+            {
+                action = session.See(true, charges, mark);
+                if (action != "none" && action != "closed") return action;
+                now += 80;
+            }
+            return action;
+        }
+
         static void Latch()
         {
             RewardSession fresh = new RewardSession();
             fresh.MissesBeforeClose = 3;
+            int freshNow = 0;
+            fresh.Clock = delegate { return freshNow; };
             int opened = 0;
             string[] marks = new string[] { "one", "two", "three" };
             for (int i = 0; i < 3; i++)
             {
-                if (i > 0) { fresh.See(false, -1, null); fresh.See(false, -1, null); fresh.See(false, -1, null); }
-                string seen = fresh.See(true, 5, marks[i]);
-                if (seen == "none") seen = fresh.See(true, 5, marks[i]);
+                if (i > 0)
+                {
+                    fresh.See(false, -1, null); fresh.See(false, -1, null); fresh.See(false, -1, null);
+                    freshNow += 20;
+                }
+                string seen = Stable(fresh, ref freshNow, 5, marks[i]);
                 if (seen == "opened") opened++;
             }
             Check(opened == 3, "three new caskets count as three");
 
             RewardSession held = new RewardSession();
-            held.MissesBeforeClose = 3;
+            int heldNow = 0;
+            held.Clock = delegate { return heldNow; };
             int repeats = 0;
+            if (Stable(held, ref heldNow, 5, "same-frame") == "opened") repeats++;
             for (int i = 0; i < 100; i++)
                 if (held.See(true, 5, "same-frame") == "opened") repeats++;
             Check(repeats == 1, "the same open window logged 100 times is one casket");
 
             RewardSession inplace = new RewardSession();
-            string stay = inplace.See(true, 5, "casket-a");
+            int inNow = 0;
+            inplace.Clock = delegate { return inNow; };
+            string stay = Stable(inplace, ref inNow, 5, "casket-a");
             string againSame = inplace.See(true, 5, "casket-a");
             string half = inplace.See(true, 5, "casket-b-partial");
-            string next = inplace.See(true, 5, "casket-b");
+            string next = Stable(inplace, ref inNow, 5, "casket-b");
             string heldOpen = inplace.See(true, 5, "casket-b");
-            Check(stay == "opened" && againSame == "none" && half == "opened" && next == "opened" && heldOpen == "none", "an in-place casket counts on the first read");
-            string raised = inplace.See(true, 6, "casket-c");
+            Check(stay == "opened" && againSame == "none" && half == "none" && next == "opened" && heldOpen == "none", "a reward is logged once it holds still");
+            string raised = Stable(inplace, ref inNow, 6, "casket-c");
             Check(raised == "opened", "n going up on the same window is a new casket");
-            string reroll = inplace.See(true, 5, "casket-c-reroll");
+            string reroll = Stable(inplace, ref inNow, 5, "casket-c-reroll");
             Check(reroll == "replaced", "n dropping by one on the same window is still a reroll");
 
             RewardSession again = new RewardSession();
             again.MissesBeforeClose = 3;
-            string firstOpen = again.See(true, 5, "alpha");
+            int againNow = 0;
+            again.Clock = delegate { return againNow; };
+            string firstOpen = Stable(again, ref againNow, 5, "alpha");
             again.See(false, -1, null); again.See(false, -1, null); again.See(false, -1, null);
-            string secondOpen = again.See(true, 5, "beta");
-            if (secondOpen == "none") secondOpen = again.See(true, 5, "beta");
+            againNow += 20;
+            string secondOpen = Stable(again, ref againNow, 5, "beta");
             Check(firstOpen == "opened" && secondOpen == "opened", "a window that closes and reopens is a second casket");
 
             RewardSession rolled = new RewardSession();
-            string open = rolled.See(true, 5, "loot");
-            string swap = rolled.See(true, 4, "loot-changed");
+            int rolledNow = 0;
+            rolled.Clock = delegate { return rolledNow; };
+            string open = Stable(rolled, ref rolledNow, 5, "loot");
+            string swap = Stable(rolled, ref rolledNow, 4, "loot-changed");
             string hold = rolled.See(true, 4, "loot-changed");
             Check(open == "opened" && swap == "replaced" && hold == "none" && Count(open, swap, hold) == 1, "a 5 to 4 reroll replaces the same casket");
 
             RewardSession refilled = new RewardSession();
             int refilledNow = 0;
             refilled.Clock = delegate { return refilledNow; };
-            string low = refilled.See(true, 3, "old");
-            refilledNow = 40;
+            string low = Stable(refilled, ref refilledNow, 3, "old");
             refilled.See(false, -1, null);
-            refilledNow = 560;
+            refilledNow += 600;
             refilled.See(false, -1, null);
-            string up = refilled.See(true, 4, "new");
-            if (up == "none") up = refilled.See(true, 4, "new");
+            string up = Stable(refilled, ref refilledNow, 4, "new");
             Check(low == "opened" && up == "opened" && Count(low, up) == 2, "n going from 3 to 4 is a new casket");
             Rectangle game = new Rectangle(100, 80, 900, 600);
             Rectangle placed = FloatingPanelLayout.Place(game, new Size(200, 120), new Point(800, 40), new Rectangle(0, 0, 2000, 1200));
@@ -141,11 +167,15 @@ namespace Chest
                 new LootLine { Id = "unknown-aa", Name = "Unknown", Quantity = 1, Unknown = true }
             }, 5000);
             book.Commit(new LootLine[] { new LootLine { Id = "coins", Name = "Coins", Quantity = 20 } }, 100);
+            Check(book.Caskets == 2 && book.Lines.Count == 2 && book.Lines[0].Quantity == 120, "coins stack in the open session");
             LootBook again = new LootBook(dir);
             again.Load();
-            Check(again.Caskets == 2, "caskets persisted");
-            Check(again.Value == 5100, "value persisted");
-            Check(again.Lines.Count == 2 && again.Lines[0].Quantity == 120, "coins stacked");
+            Check(again.Caskets == 0 && again.Value == 0 && again.Lines.Count == 0, "reopening starts a blank session");
+            Check(again.Opens.Count == 2 && again.Opens[0] == 5000 && again.Opens[1] == 100, "history is kept");
+            bool lifetimeCoins = false;
+            foreach (LootLine line in again.LifetimeLines)
+                if (line.Id == "coins" && line.Quantity == 120) lifetimeCoins = true;
+            Check(again.LifetimeCaskets == 2 && again.LifetimeValue == 5100 && lifetimeCoins, "lifetime coins are kept");
             again.Reset();
             LootBook empty = new LootBook(dir);
             empty.Load();
@@ -192,7 +222,7 @@ namespace Chest
                 if (want.Length > 0)
                 {
                     bool ok = hit.Known && hit.Name == want;
-                    Check(ok, id + " matches " + want + " (" + hit.Name + " " + hit.Score.ToString("0.00") + ")");
+                    Check(ok, id + " matches " + want + " (" + hit.Name + " " + hit.Score.ToString("0.00") + "/" + hit.Second.ToString("0.00") + " shape " + hit.Shape.ToString("0.00") + ")");
                     if (ok) named++;
                 }
                 else Check(!hit.Known, id + " stays unrecognised (" + hit.Candidate + " " + hit.Score.ToString("0.00") + ")");
@@ -545,6 +575,8 @@ namespace Chest
             LootBook book = new LootBook(dir);
             RewardSession session = new RewardSession();
             session.MissesBeforeClose = 8;
+            int pipeNow = 0;
+            session.Clock = delegate { return pipeNow; };
             System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
             long first = 0;
             for (int i = 0; i < 6; i++)
@@ -564,9 +596,8 @@ namespace Chest
                     for (int miss = 0; miss < session.MissesBeforeClose; miss++)
                         session.See(false, -1, null);
                 int charges = RewardReader.RerollCount(frame, panel);
-                string action = session.See(true, charges, shot.Fingerprint);
+                string action = Stable(session, ref pipeNow, charges, shot.Fingerprint);
                 string wanted = i == 1 ? "none" : (i >= 4 ? "replaced" : "opened");
-                if (action == "none" && wanted == "opened") action = session.See(true, charges, shot.Fingerprint);
                 Check(action == wanted, "pipeline logs master-" + i + " as " + wanted + " (" + action + ")");
                 if (action == "opened")
                     book.Commit(new LootLine[] { new LootLine { Id = "pipe-" + i, Name = "Casket", Quantity = 1 } }, shot.Value);
@@ -670,6 +701,95 @@ namespace Chest
             else Check(false, "opened-clues sequence drawn");
         }
 
+        static void SavedIcons(string root)
+        {
+            List<IconRef> icons = IconLibrary.Load(Path.Combine(root, "assets", "icons"), Path.Combine(root, "assets", "icons", "catalog.txt"));
+            Frame water = IconLibrary.LoadSaved(icons, "water-talisman", "Water talisman", "");
+            Check(water != null && water.Width > 8, "a saved water talisman resolves by its id");
+            Frame byName = IconLibrary.LoadSaved(icons, "old-build-missing-path", "Dragon helm", "");
+            Check(byName != null, "a saved line resolves by its name");
+            string dir = Path.Combine(Path.GetTempPath(), "chest-icons-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(Path.Combine(dir, "unknown"));
+            Frame seed = FramePng.Decode(Path.Combine(root, "assets", "icons", "yew-seed.png"));
+            FramePng.Save(seed, Path.Combine(dir, "unknown", "abc123.png"));
+            Frame crop = IconLibrary.LoadSaved(icons, "item-abc123", "Unknown", Path.Combine(dir, "unknown"));
+            Check(crop != null && crop.Width == seed.Width, "an item- hash reloads the saved crop");
+            string cache = Path.Combine(dir, "wiki-cache");
+            Directory.CreateDirectory(cache);
+            FramePng.Save(water, Path.Combine(cache, "shining-star.png"));
+            File.WriteAllText(Path.Combine(cache, "shining-star.txt"), "Shining prismatic small fallen star\r\n");
+            WikiLookup.CacheDirectory = cache;
+            Frame cached = IconLibrary.LoadSaved(icons, "not-in-catalog", "Shining prismatic small fallen star", "");
+            Check(cached != null, "a wiki cache sprite resolves by its saved name");
+            WikiLookup.CacheDirectory = "";
+            Frame talisman = FramePng.Decode(Path.Combine(root, "assets", "icons", "water-talisman.png"));
+            byte[] cleared = Noted.ClearSquare(talisman.Bgra, talisman.Width, talisman.Height);
+            int before = 0, after = 0;
+            for (int i = 3; i < talisman.Bgra.Length; i += 4)
+            {
+                if (talisman.Bgra[i] > 128) before++;
+                if (cleared[i] > 128) after++;
+            }
+            Check(before > 100 && before == after, "water talisman keeps its pixels (" + before + "/" + after + ")");
+            int side = 32;
+            byte[] matte = new byte[side * side * 4];
+            for (int i = 0; i < matte.Length; i += 4) { matte[i] = 180; matte[i + 1] = 180; matte[i + 2] = 180; matte[i + 3] = 255; }
+            for (int y = 10; y < 22; y++)
+                for (int x = 10; x < 22; x++)
+                {
+                    int o = (y * side + x) * 4;
+                    matte[o] = 40; matte[o + 1] = 40; matte[o + 2] = 180; matte[o + 3] = 255;
+                }
+            byte[] bare = Noted.ClearSquare(matte, side, side);
+            Check(bare[3] == 0 && bare[((16 * side + 16) * 4) + 3] == 255, "a flat square behind an icon becomes transparent");
+            IconRef shown = null;
+            foreach (IconRef icon in icons)
+                if (icon.Group == "coins" && icon.Show) shown = icon;
+            Check(shown != null && shown.FileName == "coins.png", "the coin grid uses the pile without a painted number");
+            try { Directory.Delete(dir, true); } catch (Exception) { }
+        }
+
+        static void CoinBoard(string root)
+        {
+            string[] names = new string[] { "coins.png", "water-talisman.png", "yew-seed.png", "huge-plated-rune-salvage.png", "purple-sweets.png", "onyx-bolt-tips.png" };
+            long[] first = new long[] { 100000, 1, 1, 1, 10, 100 };
+            long[] second = new long[] { 200000, 1, 1, 1, 10, 100 };
+            string[] numbered = new string[] { "coins-10000.png", "water-talisman.png", "yew-seed.png", "huge-plated-rune-salvage.png", "purple-sweets.png", "onyx-bolt-tips.png" };
+            List<SlotView> oldCoins = CoinSlots(root, numbered, first);
+            List<SlotView> one = CoinSlots(root, names, first);
+            List<SlotView> two = CoinSlots(root, names, second);
+            Check(one.Count == 6 && StackText.Format(one[0].Quantity) == "100K" && StackText.Format(two[0].Quantity) == "200K", "coin totals read 100K then 200K");
+            int span = ChestFace.CountSpan(one);
+            Check(span >= ChestFace.CountWidth("100K") && span + 6 <= 80, "a 100K label has a cell of its own (" + span + ")");
+            ChestFace.LoadCrest(Path.Combine(root, "assets", "branding", "kavros-crest.png"));
+            List<long> opens = new List<long>();
+            opens.Add(216850);
+            RenderOverlay(oldCoins, "grid", 216850, 1, "/opt/cursor/artifacts/grid-coins-numbered.png", opens, 560);
+            RenderOverlay(one, "grid", 216850, 1, "/opt/cursor/artifacts/grid-coins-100k.png", opens, 560);
+            opens.Add(100000);
+            RenderOverlay(two, "grid", 316850, 2, "/opt/cursor/artifacts/grid-coins-200k.png", opens, 560);
+            foreach (SlotView slot in oldCoins) if (slot.Image != null) slot.Image.Dispose();
+            foreach (SlotView slot in one) if (slot.Image != null) slot.Image.Dispose();
+            foreach (SlotView slot in two) if (slot.Image != null) slot.Image.Dispose();
+        }
+
+        static List<SlotView> CoinSlots(string root, string[] names, long[] qty)
+        {
+            List<SlotView> slots = new List<SlotView>();
+            string dir = Path.Combine(root, "assets", "icons");
+            for (int i = 0; i < names.Length; i++)
+            {
+                Frame frame = FramePng.Decode(Path.Combine(dir, names[i]));
+                if (frame == null) continue;
+                SlotView slot = new SlotView();
+                slot.Name = Path.GetFileNameWithoutExtension(names[i]);
+                slot.Quantity = qty[i];
+                slot.Image = BitmapOf(frame.Bgra, frame.Width, frame.Height);
+                slots.Add(slot);
+            }
+            return slots;
+        }
+
         static SlotView Shown(List<IconRef> icons, SeenItem item, out int named, out int unknown)
         {
             named = 0;
@@ -738,18 +858,7 @@ namespace Chest
 
         static Bitmap BitmapOf(byte[] bgra, int width, int height)
         {
-            Bitmap image = new Bitmap(width, height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-            System.Drawing.Imaging.BitmapData data = image.LockBits(new Rectangle(0, 0, width, height), System.Drawing.Imaging.ImageLockMode.WriteOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-            try
-            {
-                int stride = data.Stride;
-                if (stride == width * 4) System.Runtime.InteropServices.Marshal.Copy(bgra, 0, data.Scan0, Math.Min(bgra.Length, stride * height));
-                else
-                    for (int y = 0; y < height; y++)
-                        System.Runtime.InteropServices.Marshal.Copy(bgra, y * width * 4, IntPtr.Add(data.Scan0, y * stride), width * 4);
-            }
-            finally { image.UnlockBits(data); }
-            return image;
+            return FramePng.ToBitmap(new Frame(bgra, width, height));
         }
 
         static void RenderOverlay(List<SlotView> slots, string mode, long value, int caskets, string path, List<long> opens, int height)
@@ -921,14 +1030,13 @@ namespace Chest
             int now = 0;
             session.Clock = delegate { return now; };
             int opens = 0;
-            if (session.See(true, 5, mark) == "opened") opens++;
+            if (Stable(session, ref now, 5, mark) == "opened") opens++;
             if (session.See(true, 5, mark) == "opened") opens++;
             for (int i = 0; i < 40; i++)
                 if (session.See(true, 5, mark) == "opened") opens++;
             Check(opens == 1, "an unchanged open casket is counted once (" + opens + ")");
-            now = 50;
             string blink = session.See(false, -1, null);
-            now = 110;
+            now += 60;
             string blinkAgain = session.See(false, -1, null);
             string back = session.See(true, 5, mark);
             Check(blink == "none" && blinkAgain == "none" && back == "none", "a 100 ms blink does not count the casket again");
@@ -946,10 +1054,9 @@ namespace Chest
             RewardSession closed = new RewardSession();
             int later = 0;
             closed.Clock = delegate { return later; };
-            Check(closed.See(true, 5, mark) == "opened", "a casket opens");
-            later = 30;
+            Check(Stable(closed, ref later, 5, mark) == "opened", "a casket opens");
             closed.See(false, -1, null);
-            later = 560;
+            later += 560;
             string shut = closed.See(false, -1, null);
             string reopen = closed.See(true, 5, mark);
             string held = closed.See(true, 5, mark);
@@ -958,32 +1065,29 @@ namespace Chest
             RewardSession gap = new RewardSession();
             int gapNow = 0;
             gap.Clock = delegate { return gapNow; };
-            string gapOpen = gap.See(true, 5, "loot");
-            gapNow = 20;
+            string gapOpen = Stable(gap, ref gapNow, 5, "loot");
             gap.See(false, -1, null);
-            gapNow = 620;
+            gapNow += 600;
             string gapShut = gap.See(false, -1, null);
-            string gapBack = gap.See(true, 4, "loot-reroll");
+            string gapBack = Stable(gap, ref gapNow, 4, "loot-reroll");
             Check(gapOpen == "opened" && gapShut == "closed" && gapBack == "replaced", "a reroll after a 600 ms blink replaces the casket");
 
             RewardSession earlyRoll = new RewardSession();
             int earlyNow = 0;
             earlyRoll.Clock = delegate { return earlyNow; };
-            string rollOpen = earlyRoll.See(true, 5, "1000|oldx1");
-            earlyNow = 40;
+            string rollOpen = Stable(earlyRoll, ref earlyNow, 5, "1000|oldx1");
             string rollNew = earlyRoll.See(true, 5, "400|newx1");
-            earlyNow = 80;
-            string rollDrop = earlyRoll.See(true, 4, "400|newx1");
-            Check(rollOpen == "opened" && rollNew == "opened" && rollDrop == "coalesce", "new items before n drops become one reroll");
+            earlyNow += 40;
+            string rollDrop = Stable(earlyRoll, ref earlyNow, 4, "400|newx1");
+            Check(rollOpen == "opened" && rollNew == "none" && rollDrop == "replaced", "new items before n drops replace the pending casket");
 
             RewardSession lateRoll = new RewardSession();
             int lateNow = 0;
             lateRoll.Clock = delegate { return lateNow; };
-            string lateOpen = lateRoll.See(true, 5, "1000|oldx1");
-            lateNow = 40;
+            string lateOpen = Stable(lateRoll, ref lateNow, 5, "1000|oldx1");
             string lateDrop = lateRoll.See(true, 4, "1000|oldx1");
-            lateNow = 90;
-            string lateItems = lateRoll.See(true, 4, "400|newx1");
+            lateNow += 40;
+            string lateItems = Stable(lateRoll, ref lateNow, 4, "400|newx1");
             Check(lateOpen == "opened" && lateDrop == "none" && lateItems == "replaced", "n dropping before the new items still replaces the casket");
             Check(RerollBook("case-a"), "reroll case A removes the old loot");
             Check(RerollBook("case-b"), "reroll case B removes the old loot");
@@ -994,30 +1098,32 @@ namespace Chest
             spam.Clock = delegate { return spamNow; };
             int spamOpens = 0;
             for (int i = 0; i < 10; i++)
-            {
-                spamNow += 130;
-                if (spam.See(true, 5, (1000 + i).ToString() + "|itemx1") == "opened") spamOpens++;
-            }
-            Check(spamOpens == 10, "ten fast caskets all log (" + spamOpens + ")");
+                if (Stable(spam, ref spamNow, 5, (1000 + i).ToString() + "|itemx1") == "opened") spamOpens++;
+            Check(spamOpens == 10, "ten settled caskets all log (" + spamOpens + ")");
 
             RewardSession partial = new RewardSession();
             int partNow = 0;
             partial.Clock = delegate { return partNow; };
-            string partA = partial.See(true, 5, "9560|ax1|bx1|cx1");
-            partNow = 100;
-            string partB = partial.See(true, 5, "9560|ax1|bx1|cx1|dx1");
-            string partC = partial.See(true, 5, "9560|ax1|bx1|cx1|dx1");
-            Check(partA == "opened" && partB == "replaced" && partC == "none", "a same-value partial draw updates the casket");
+            string partA = partial.See(true, 5, "216850|scrollx10|tealx1|coinsx100000|darkx1");
+            partNow += 120;
+            string partB = partial.See(true, 5, "216850|scrollx10|tealx1|coinsx100000|darkx1|boltsx100");
+            string partC = Stable(partial, ref partNow, 5, "216850|scrollx10|tealx1|coinsx100000|darkx1|boltsx100");
+            string hover = partial.See(true, 5, "216850|scrollx10|look-tealx1|coinsx100000|look-darkx1|boltsx100");
+            Check(partA == "none" && partB == "none" && partC == "opened" && hover == "none", "a loading reward is logged once, and a hover does not add one");
 
             RewardSession sameN = new RewardSession();
-            string sameOpen = sameN.See(true, 5, "1000|firstx1");
-            string sameSettled = sameN.See(true, 5, "2000|secondx1");
+            int sameNow = 0;
+            sameN.Clock = delegate { return sameNow; };
+            string sameOpen = Stable(sameN, ref sameNow, 5, "1000|firstx1");
+            string sameSettled = Stable(sameN, ref sameNow, 5, "2000|secondx1");
             string sameStay = sameN.See(true, 5, "2000|secondx1");
-            Check(sameOpen == "opened" && sameSettled == "opened" && sameStay == "none", "a different value is a new casket immediately");
+            Check(sameOpen == "opened" && sameSettled == "opened" && sameStay == "none", "a different value is a new casket");
 
             RewardSession higher = new RewardSession();
-            string highOpen = higher.See(true, 4, "1000|lowx1");
-            string highSettled = higher.See(true, 5, "2000|highx1");
+            int highNow = 0;
+            higher.Clock = delegate { return highNow; };
+            string highOpen = Stable(higher, ref highNow, 4, "1000|lowx1");
+            string highSettled = Stable(higher, ref highNow, 5, "2000|highx1");
             Check(highOpen == "opened" && highSettled == "opened", "n going up is a new casket");
 
             Check(!CaptureFollow.MissCounts(true, false, true), "a region miss that the full client still shows is not a close");
@@ -1044,7 +1150,9 @@ namespace Chest
                 bool movedPixels = left.Items.Count > 0 && right.Items.Count > 0 && left.Items[0].X != right.Items[0].X;
                 Check(left.Items.Count == right.Items.Count && leftMark == rightMark && movedPixels, "a shifted grab keeps the same casket (" + leftMark + " / " + rightMark + ")");
                 RewardSession live = new RewardSession();
-                string opened = live.See(true, 5, leftMark);
+                int liveNow = 0;
+                live.Clock = delegate { return liveNow; };
+                string opened = Stable(live, ref liveNow, 5, leftMark);
                 string again = live.See(true, 5, rightMark);
                 Check(opened == "opened" && again == "none", "a shifted grab does not count the casket again");
             }
@@ -1052,10 +1160,10 @@ namespace Chest
             RewardSession tab = new RewardSession();
             int tabNow = 0;
             tab.Clock = delegate { return tabNow; };
-            string tabOpen = tab.See(true, 5, "9255|staff-of-airx1|itemx13");
-            tabNow = 200;
+            string tabOpen = Stable(tab, ref tabNow, 5, "9255|staff-of-airx1|itemx13");
+            tabNow += 200;
             tab.See(false, -1, null);
-            tabNow = 10700;
+            tabNow += 10500;
             string tabShut = tab.See(false, -1, null);
             string tabBack = tab.See(true, -1, "9255|staff-of-airx1|itemx13");
             string tabAgain = tab.See(true, -1, "9255|staff-of-airx1|itemx13");
@@ -1066,32 +1174,36 @@ namespace Chest
             RewardSession flicker = new RewardSession();
             int flickNow = 0;
             flicker.Clock = delegate { return flickNow; };
-            string flickOpen = flicker.See(true, 5, stable);
-            flickNow = 200;
+            string flickOpen = Stable(flicker, ref flickNow, 5, stable);
+            flickNow += 200;
             flicker.See(false, -1, null);
-            flickNow = 800;
+            flickNow += 600;
             string flickShut = flicker.See(false, -1, null);
             string flickBack = flicker.See(true, 5, flickered);
             Check(flickOpen == "opened" && flickShut == "closed" && flickBack == "none", "tabbing back with a flickered stack digit does not recount");
             RewardSession garbled = new RewardSession();
             int garbledNow = 0;
             garbled.Clock = delegate { return garbledNow; };
-            garbled.See(true, 5, stable);
-            garbledNow = 200;
+            string garbledOpen = Stable(garbled, ref garbledNow, 5, stable);
+            garbledNow += 200;
             garbled.See(false, -1, null);
-            garbledNow = 800;
+            garbledNow += 600;
             garbled.See(false, -1, null);
             string junk = garbled.See(true, 5, "999|junkx1");
             string backSame = garbled.See(true, 5, stable);
-            Check(junk == "none" && backSame == "none", "one garbled frame after a tab does not recount");
+            Check(garbledOpen == "opened" && junk == "none" && backSame == "none", "one garbled frame after a tab does not recount");
             tab.Reset();
-            Check(tab.See(true, -1, "9255|staff-of-airx1|itemx13") == "opened", "reset lets the next casket log");
+            int resetNow = 0;
+            tab.Clock = delegate { return resetNow; };
+            Check(Stable(tab, ref resetNow, -1, "9255|staff-of-airx1|itemx13") == "opened", "reset lets the next casket log");
 
             RewardSession chain = new RewardSession();
-            string chainOpen = chain.See(true, 5, "c5");
+            int chainNow = 0;
+            chain.Clock = delegate { return chainNow; };
+            string chainOpen = Stable(chain, ref chainNow, 5, "c5");
             bool chainOk = chainOpen == "opened";
             for (int n = 4; n >= 0 && chainOk; n--)
-                chainOk = chain.See(true, n, "c" + n) == "replaced";
+                chainOk = Stable(chain, ref chainNow, n, "c" + n) == "replaced";
             Check(chainOk && RerollChainBook(), "every reroll from 5 down to 0 replaces the last casket");
 
             string spentDir = Path.Combine(Path.GetTempPath(), "chest-reroll-" + Guid.NewGuid().ToString("N"));
@@ -1120,10 +1232,12 @@ namespace Chest
             Check(ChargeButton(1, 0) != 2 && ChargeButton(3, 0) != 2 && ChargeButton(4, 0) != 2 && ChargeButton(5, 0) != 2 && GreyReroll() != 2, "1, 3, 4, 5 and 0 are not read as 2");
             Check(ChargeButton(1, 1) == 1 && ChargeButton(2, -1) == 2 && ChargeButton(5, 1) == 5, "a reroll digit shifted by one pixel still reads");
             RewardSession stale = new RewardSession();
-            string staleA = stale.See(true, 4, "100|a");
-            string staleB = stale.See(true, -1, "200|b");
-            string staleC = stale.See(true, -1, "300|c");
-            string staleD = stale.See(true, 3, "400|d");
+            int staleNow = 0;
+            stale.Clock = delegate { return staleNow; };
+            string staleA = Stable(stale, ref staleNow, 4, "100|a");
+            string staleB = Stable(stale, ref staleNow, -1, "200|b");
+            string staleC = Stable(stale, ref staleNow, -1, "300|c");
+            string staleD = Stable(stale, ref staleNow, 3, "400|d");
             Check(staleA == "opened" && staleB == "opened" && staleC == "opened" && staleD == "opened", "an unread button does not fake a reroll later (" + staleD + ")");
             Check(StackOnRune(root, stack) == 150, "150 on an air rune reads 150 (" + StackOnRune(root, stack) + ")");
             Check(LawRuneTwenty(stack) == 20, "20 on a law rune reads 20 (" + LawRuneTwenty(stack) + ")");
@@ -1138,26 +1252,15 @@ namespace Chest
             session.Clock = delegate { return now; };
             int start = kind == "spent" ? 1 : 5;
             int dropped = start - 1;
-            ApplyLoot(book, session.See(true, start, "9000|oldx1"), "old", 1, 9000);
-            now = 40;
+            ApplyLoot(book, Stable(session, ref now, start, "9000|oldx1"), "old", 1, 9000);
             if (kind == "case-b")
             {
                 string appeared = session.See(true, start, "400|newx2");
-                if (appeared != "opened") { try { Directory.Delete(dir, true); } catch (Exception) { } return false; }
-                ApplyLoot(book, appeared, "new", 2, 400);
+                if (appeared != "none") { try { Directory.Delete(dir, true); } catch (Exception) { } return false; }
             }
-            now = 80;
-            string drop = session.See(true, dropped, kind == "case-b" ? "400|newx2" : "9000|oldx1");
-            string wantDrop = kind == "case-b" ? "coalesce" : "none";
-            if (drop != wantDrop) { try { Directory.Delete(dir, true); } catch (Exception) { } return false; }
-            if (kind == "case-b") ApplyLoot(book, drop, "new", 2, 400);
-            else
-            {
-                now = 130;
-                string done = session.See(true, dropped, "400|newx2");
-                if (done != "replaced") { try { Directory.Delete(dir, true); } catch (Exception) { } return false; }
-                ApplyLoot(book, done, "new", 2, 400);
-            }
+            string done = Stable(session, ref now, dropped, "400|newx2");
+            if (done != "replaced") { try { Directory.Delete(dir, true); } catch (Exception) { } return false; }
+            ApplyLoot(book, done, "new", 2, 400);
             bool oldGone = true, kept = false;
             foreach (LootLine line in book.Lines)
             {
@@ -1250,11 +1353,13 @@ namespace Chest
             string dir = Path.Combine(Path.GetTempPath(), "chest-chain-" + Guid.NewGuid().ToString("N"));
             LootBook book = new LootBook(dir);
             RewardSession session = new RewardSession();
-            ApplyLoot(book, session.See(true, 5, "500|c5x1"), "c5", 1, 500);
+            int now = 0;
+            session.Clock = delegate { return now; };
+            ApplyLoot(book, Stable(session, ref now, 5, "500|c5x1"), "c5", 1, 500);
             bool ok = book.Caskets == 1;
             for (int n = 4; n >= 0 && ok; n--)
             {
-                string action = session.See(true, n, (400 + n).ToString() + "|c" + n + "x1");
+                string action = Stable(session, ref now, n, (400 + n).ToString() + "|c" + n + "x1");
                 if (action != "replaced") ok = false;
                 else ApplyLoot(book, action, "c" + n, 1, 400 + n);
             }
