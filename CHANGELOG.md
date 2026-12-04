@@ -1,3 +1,9 @@
+## 0.6.10
+
+- Clues are detected instantly again, even when spam opening.
+- A casket that is still loading more items updates that same clue. A different item set is a new clue on the first frame.
+- Hovering, a short alt-tab, or the same window coming back does not count a logged reward again.
+
 ## 0.6.9
 
 - A reward is logged only after its item count and signature stay still for a few frames, so a casket that is still loading is not counted twice. A reroll replaces that pending casket.

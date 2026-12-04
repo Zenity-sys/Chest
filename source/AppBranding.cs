@@ -12,13 +12,13 @@ namespace Chest
 
         internal static string DisplayVersion { get { return Shown(App.GetName().Version); } }
 
-        // The window credit keeps the patch, so 0.6.9 reads v0.6.9.
+        // The window credit keeps the patch, so 0.6.10 reads v0.6.10.
         internal static string FullVersion
         {
             get
             {
                 Version version = App.GetName().Version;
-                if (version == null) return "v0.6.9";
+                if (version == null) return "v0.6.10";
                 int build = version.Build < 0 ? 0 : version.Build;
                 return "v" + version.Major + "." + version.Minor + "." + build;
             }

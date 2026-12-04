@@ -904,32 +904,26 @@ namespace Chest
         };
     }
 
-    // opened: a new casket, after its item count and signature have held still.
-    // replaced: REROLL REWARD (n) fell by one. The pending casket is swapped,
-    // it is not counted again.
-    // closed: the window has been gone long enough that the next one can be new.
-    // A logged reward stays logged. Hover, alt-tab, and the window blinking
-    // do not add another casket. A different value, or a new casket, does.
+    // opened: a new casket, on the first frame it is visible. No settle wait.
+    // replaced: the same casket gained items while it was still loading, or a
+    // reroll swapped the loot. The clue count does not go up.
+    // coalesce: the new loot was logged a moment before the reroll number dropped.
+    // closed: the window has been gone long enough that the next open is a new casket,
+    // even when the items match. A shorter blink is an alt-tab, not a new clue.
     internal sealed class RewardSession
     {
         public int MissesBeforeClose = 8;
         public int CloseAfterMilliseconds = 450;
-        public int StableMilliseconds = 400;
-        public int StableFrames = 4;
         public bool Open;
         public System.Func<int> Clock;
         int misses;
         int missAt;
         int heldCharges = -1;
         bool locked;
-        long lockedValue;
         string lockedMark = "";
-        bool havePending;
-        string pendingKey = "";
-        int pendingCharges = -2;
-        int pendingFrames;
-        int pendingSince;
-        bool pendingReplace;
+        bool windowClosed;
+        bool openedInPlace;
+        bool rerollArmed;
 
         int Now()
         {
@@ -940,60 +934,83 @@ namespace Chest
         int Elapsed(int start)
         {
             int elapsed = unchecked(Now() - start);
-            if (elapsed < 0) return StableMilliseconds;
+            if (elapsed < 0) return CloseAfterMilliseconds;
             return elapsed;
         }
 
-        void LockIn(int charges, string mark, bool opened)
+        void Finish(int charges, string mark, bool opened)
         {
             // A new casket clears a stale count, even when this frame could not read n.
             if (opened) heldCharges = charges;
             else if (charges >= 0) heldCharges = charges;
             locked = true;
             lockedMark = mark ?? "";
-            lockedValue = MarkValue(lockedMark);
-            pendingReplace = false;
+            rerollArmed = false;
         }
 
-        void ClearPending()
+        static List<string> Keys(string mark)
         {
-            havePending = false;
-            pendingKey = "";
-            pendingCharges = -2;
-            pendingFrames = 0;
-            pendingSince = 0;
-        }
-
-        // Same logged reward, even when a hover or a flicker rewrites a slot.
-        bool SameLocked(string mark)
-        {
-            if (!locked) return false;
-            long value = MarkValue(mark);
-            if (lockedValue > 0 && value == lockedValue) return true;
-            if (lockedValue <= 0 && value <= 0)
-                return mark == lockedMark || SameReward(lockedMark, mark);
-            return false;
-        }
-
-        // Item count and the sorted signature. Either one changing restarts the wait.
-        static string StableKey(string mark)
-        {
-            if (string.IsNullOrEmpty(mark)) return "0#0";
+            List<string> keys = new List<string>();
+            if (string.IsNullOrEmpty(mark)) return keys;
             string[] parts = mark.Split('|');
-            List<string> items = new List<string>();
             for (int i = 1; i < parts.Length; i++)
-                if (parts[i].Length > 0) items.Add(parts[i]);
-            items.Sort(StringComparer.Ordinal);
-            StringBuilder built = new StringBuilder();
-            built.Append(parts[0]);
-            built.Append('#');
-            built.Append(items.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            for (int i = 0; i < items.Count; i++)
             {
-                built.Append('|');
-                built.Append(items[i]);
+                string key = ItemKey(parts[i]);
+                if (key.Length > 0) keys.Add(key);
             }
-            return built.ToString();
+            keys.Sort(StringComparer.Ordinal);
+            return keys;
+        }
+
+        static string ItemKey(string part)
+        {
+            if (string.IsNullOrEmpty(part)) return "";
+            int cut = part.LastIndexOf('x');
+            if (cut <= 0) return part;
+            for (int c = cut + 1; c < part.Length; c++)
+                if (part[c] < '0' || part[c] > '9') return part;
+            return part.Substring(0, cut);
+        }
+
+        static bool SameKeySet(string left, string right)
+        {
+            List<string> a = Keys(left);
+            List<string> b = Keys(right);
+            // Marks with no item list are the whole name. Empty sets are not the same reward.
+            if (a.Count == 0 && b.Count == 0) return (left ?? "") == (right ?? "");
+            if (a.Count != b.Count) return false;
+            for (int i = 0; i < a.Count; i++)
+                if (a[i] != b[i]) return false;
+            return true;
+        }
+
+        // Every item already logged is still there, and at least one more has appeared.
+        internal static bool StrictSuperset(string logged, string next)
+        {
+            List<string> oldKeys = Keys(logged);
+            List<string> newKeys = Keys(next);
+            if (newKeys.Count <= oldKeys.Count) return false;
+            Dictionary<string, int> bag = new Dictionary<string, int>();
+            for (int i = 0; i < newKeys.Count; i++)
+            {
+                int n;
+                bag.TryGetValue(newKeys[i], out n);
+                bag[newKeys[i]] = n + 1;
+            }
+            for (int i = 0; i < oldKeys.Count; i++)
+            {
+                int n;
+                if (!bag.TryGetValue(oldKeys[i], out n) || n <= 0) return false;
+                bag[oldKeys[i]] = n - 1;
+            }
+            return true;
+        }
+
+        static bool SameValue(string left, string right)
+        {
+            long a = MarkValue(left);
+            long b = MarkValue(right);
+            return a > 0 && a == b;
         }
 
         internal static bool SameReward(string logged, string mark)
@@ -1055,52 +1072,107 @@ namespace Chest
                 if (misses == 0) missAt = Now();
                 misses++;
                 int elapsed = Elapsed(missAt);
-                // A hover or a bad grab blinks for a frame or two. That is not a close,
-                // and it does not throw away a reward that is still settling.
+                // A hover or a short alt-tab blinks for a frame or two. That is not a close.
                 if (misses >= MissesBeforeClose || elapsed >= CloseAfterMilliseconds)
                 {
                     Open = false;
                     misses = 0;
-                    ClearPending();
+                    windowClosed = true;
                     return "closed";
                 }
                 return "none";
             }
             misses = 0;
             mark = mark ?? "";
+            bool returned = windowClosed || !Open;
             Open = true;
-            bool reroll = Dropped(charges);
-            // Locked rewards ignore hover, alt-tab, and the window coming back.
-            if (locked && !reroll && SameLocked(mark))
+            windowClosed = false;
+            if (!locked)
             {
-                ClearPending();
+                openedInPlace = false;
+                Finish(charges, mark, true);
+                return "opened";
+            }
+            // The window was gone. The same loot coming back is an alt-tab, not a new clue.
+            // The same loot is a new clue when the reroll count goes up: that is the
+            // detector's signal that another casket was opened.
+            if (returned)
+            {
+                if (Dropped(charges))
+                {
+                    openedInPlace = false;
+                    Finish(charges, mark, false);
+                    return "replaced";
+                }
+                bool sameLoot = mark == lockedMark || (SameValue(lockedMark, mark) && SameKeySet(lockedMark, mark)) || (MarkValue(lockedMark) <= 0 && MarkValue(mark) <= 0 && mark == lockedMark);
+                bool freshCasket = charges >= 0 && heldCharges >= 0 && charges > heldCharges;
+                if (sameLoot && !freshCasket)
+                {
+                    if (charges >= 0) heldCharges = charges;
+                    return "none";
+                }
+                openedInPlace = false;
+                Finish(charges, mark, true);
+                return "opened";
+            }
+            if (Dropped(charges))
+            {
+                // Items for this casket were already logged, then n dropped on them.
+                // That extra open has to fold back into the previous clue.
+                if (openedInPlace && (mark == lockedMark || SameKeySet(lockedMark, mark)))
+                {
+                    openedInPlace = false;
+                    Finish(charges, mark, false);
+                    return "coalesce";
+                }
+                if (mark == lockedMark || SameKeySet(lockedMark, mark))
+                {
+                    rerollArmed = true;
+                    if (charges >= 0) heldCharges = charges;
+                    return "none";
+                }
+                openedInPlace = false;
+                Finish(charges, mark, false);
+                return "replaced";
+            }
+            if (rerollArmed && mark != lockedMark && !SameKeySet(lockedMark, mark))
+            {
+                openedInPlace = false;
+                Finish(charges, mark, false);
+                return "replaced";
+            }
+            // The reroll count going up is a new casket, even when the items match.
+            if (charges >= 0 && heldCharges >= 0 && charges > heldCharges)
+            {
+                openedInPlace = false;
+                Finish(charges, mark, true);
+                return "opened";
+            }
+            // The same casket is still drawing. 4 items, then those 4 plus a 5th.
+            if (SameValue(lockedMark, mark) && StrictSuperset(lockedMark, mark))
+            {
+                Finish(charges, mark, false);
+                return "replaced";
+            }
+            long loggedValue = MarkValue(lockedMark);
+            long nextValue = MarkValue(mark);
+            if (loggedValue <= 0 && nextValue <= 0)
+            {
+                if (mark == lockedMark) return "none";
+                openedInPlace = true;
+                Finish(charges, mark, true);
+                return "opened";
+            }
+            // Same items, even if one stack digit flickers. Hover and a covered window.
+            if (SameValue(lockedMark, mark) && SameKeySet(lockedMark, mark))
+            {
                 if (charges >= 0) heldCharges = charges;
                 return "none";
             }
-            string key = StableKey(mark);
-            bool chargeChanged = charges >= 0 && pendingCharges >= 0 && charges != pendingCharges;
-            bool changed = !havePending || pendingKey != key || chargeChanged;
-            if (changed)
-            {
-                havePending = mark.Length > 0;
-                pendingKey = key;
-                pendingCharges = charges;
-                pendingFrames = 1;
-                pendingSince = Now();
-                if (reroll) pendingReplace = true;
-                else if (charges >= 0 && heldCharges >= 0 && charges > heldCharges) pendingReplace = false;
-                return "none";
-            }
-            pendingFrames++;
-            if (charges >= 0) pendingCharges = charges;
-            if (reroll) pendingReplace = true;
-            if (pendingFrames < StableFrames || Elapsed(pendingSince) < StableMilliseconds)
-                return "none";
-            // A reroll swaps the casket that is waiting. It does not add one.
-            string action = pendingReplace ? "replaced" : "opened";
-            LockIn(charges, mark, action == "opened");
-            ClearPending();
-            return action;
+            // A different item set is a different casket, on this frame.
+            openedInPlace = true;
+            Finish(charges, mark, true);
+            return "opened";
         }
 
         public void Reset()
@@ -1110,10 +1182,10 @@ namespace Chest
             missAt = 0;
             heldCharges = -1;
             locked = false;
-            lockedValue = 0;
             lockedMark = "";
-            pendingReplace = false;
-            ClearPending();
+            windowClosed = false;
+            openedInPlace = false;
+            rerollArmed = false;
         }
     }
 }

@@ -32,6 +32,7 @@ namespace Chest
             CoinBoard(root);
             ProofShots(root);
             Notes(root);
+            Instant(root);
             Pipeline(root);
             Adapt(root);
             Hold(root);
@@ -96,7 +97,7 @@ namespace Chest
             string half = inplace.See(true, 5, "casket-b-partial");
             string next = Stable(inplace, ref inNow, 5, "casket-b");
             string heldOpen = inplace.See(true, 5, "casket-b");
-            Check(stay == "opened" && againSame == "none" && half == "none" && next == "opened" && heldOpen == "none", "a reward is logged once it holds still");
+            Check(stay == "opened" && againSame == "none" && half == "opened" && next == "opened" && heldOpen == "none", "a different reward logs on the first frame");
             string raised = Stable(inplace, ref inNow, 6, "casket-c");
             Check(raised == "opened", "n going up on the same window is a new casket");
             string reroll = Stable(inplace, ref inNow, 5, "casket-c-reroll");
@@ -797,6 +798,101 @@ namespace Chest
             return slots;
         }
 
+        static void Instant(string unused)
+        {
+            // Five different caskets, about 100 ms apart, each logged on its first frame.
+            RewardSession spam = new RewardSession();
+            int now = 0;
+            spam.Clock = delegate { return now; };
+            string dir = Path.Combine(Path.GetTempPath(), "chest-spam-" + Guid.NewGuid().ToString("N"));
+            LootBook book = new LootBook(dir);
+            int opens = 0;
+            for (int i = 0; i < 5; i++)
+            {
+                now += 100;
+                string mark = (1000 + i * 50).ToString() + "|item-" + i + "x1";
+                string action = spam.See(true, 5, mark);
+                if (action == "opened") opens++;
+                ApplyLoot(book, action, "item-" + i, 1, 1000 + i * 50);
+            }
+            Check(opens == 5 && book.Caskets == 5 && book.Value == 1000 + 1050 + 1100 + 1150 + 1200, "five caskets about 100 ms apart all log (" + opens + ", " + book.Caskets + ", " + book.Value + ")");
+            try { Directory.Delete(dir, true); } catch (Exception) { }
+
+            // The 216850 load: 4 items, then those 4 plus a fifth. One clue, the final five.
+            RewardSession loading = new RewardSession();
+            int loadNow = 0;
+            loading.Clock = delegate { return loadNow; };
+            string four = "216850|scrollx10|tealx1|coinsx100000|darkx1";
+            string five = "216850|scrollx10|tealx1|coinsx100000|darkx1|boltsx100";
+            string dir2 = Path.Combine(Path.GetTempPath(), "chest-load-" + Guid.NewGuid().ToString("N"));
+            LootBook loaded = new LootBook(dir2);
+            string first = loading.See(true, 5, four);
+            Check(first == "opened", "the first frame of a loading casket logs (" + first + ")");
+            loaded.Commit(new LootLine[] {
+                new LootLine { Id = "scroll", Name = "Scroll", Quantity = 10 },
+                new LootLine { Id = "teal", Name = "Teal", Quantity = 1 },
+                new LootLine { Id = "coins", Name = "Coins", Quantity = 100000 },
+                new LootLine { Id = "dark", Name = "Dark", Quantity = 1 }
+            }, 216850);
+            string again = loading.See(true, 5, four);
+            Check(again == "none", "the same four items do not log a second clue");
+            loadNow += 80;
+            string more = loading.See(true, 5, five);
+            if (more == "replaced")
+            {
+                loaded.ReplaceLast(new LootLine[] {
+                    new LootLine { Id = "scroll", Name = "Scroll", Quantity = 10 },
+                    new LootLine { Id = "teal", Name = "Teal", Quantity = 1 },
+                    new LootLine { Id = "coins", Name = "Coins", Quantity = 100000 },
+                    new LootLine { Id = "dark", Name = "Dark", Quantity = 1 },
+                    new LootLine { Id = "bolts", Name = "Bolts", Quantity = 100 }
+                }, 216850);
+            }
+            bool fiveItems = loaded.Lines.Count == 5;
+            bool bolts = false;
+            foreach (LootLine line in loaded.Lines)
+                if (line.Id == "bolts" && line.Quantity == 100) bolts = true;
+            Check(more == "replaced" && loaded.Caskets == 1 && loaded.Value == 216850 && fiveItems && bolts, "a 4 then 5 item load is one clue (" + more + ", " + loaded.Caskets + ", " + loaded.Lines.Count + ")");
+            try { Directory.Delete(dir2, true); } catch (Exception) { }
+
+            // Hover and a short alt-tab show the same reward again. The count does not move.
+            RewardSession hold = new RewardSession();
+            int holdNow = 0;
+            hold.Clock = delegate { return holdNow; };
+            string loot = "216850|scrollx10|tealx1|coinsx100000|darkx1|boltsx100";
+            string flickered = "216850|scrollx10|tealx1|coinsx100000|darkx1|boltsx101";
+            Check(hold.See(true, 5, loot) == "opened", "the held reward logs");
+            Check(hold.See(true, 5, loot) == "none", "hovering the same reward does not log again");
+            Check(hold.See(true, 5, flickered) == "none", "a flickered stack digit is still the same reward");
+            holdNow += 40;
+            Check(hold.See(false, -1, null) == "none", "one missed frame is not a close");
+            holdNow += 40;
+            Check(hold.See(false, -1, null) == "none", "a short alt-tab is not a close");
+            Check(hold.See(true, 5, loot) == "none", "the same window coming back does not log again");
+
+            // Two caskets can show the same items. The window vanishing is also what an
+            // alt-tab looks like, so a close by itself must not count again. The signal
+            // the detector has is the reroll count going up: that is a new casket opened.
+            for (int i = 0; i < hold.MissesBeforeClose; i++) hold.See(false, -1, null);
+            string sameAgain = hold.See(true, 5, loot);
+            Check(sameAgain == "none", "the same picture after a close is still the same window (" + sameAgain + ")");
+            string dir3 = Path.Combine(Path.GetTempPath(), "chest-twin-" + Guid.NewGuid().ToString("N"));
+            LootBook twins = new LootBook(dir3);
+            RewardSession twin = new RewardSession();
+            int twinNow = 0;
+            twin.Clock = delegate { return twinNow; };
+            string twinFirst = twin.See(true, 4, loot);
+            ApplyLoot(twins, twinFirst, "loot", 1, 216850);
+            for (int i = 0; i < twin.MissesBeforeClose; i++) twin.See(false, -1, null);
+            string twinSame = twin.See(true, 4, loot);
+            ApplyLoot(twins, twinSame, "loot", 1, 216850);
+            twinNow += 100;
+            string twinNext = twin.See(true, 5, loot);
+            ApplyLoot(twins, twinNext, "loot", 1, 216850);
+            Check(twinFirst == "opened" && twinSame == "none" && twinNext == "opened" && twins.Caskets == 2 && twins.Value == 216850L * 2, "identical loot counts again when the reroll count rises (" + twinFirst + "/" + twinSame + "/" + twinNext + ", " + twins.Caskets + ")");
+            try { Directory.Delete(dir3, true); } catch (Exception) { }
+        }
+
         static void Notes(string root)
         {
             Check(!ReleaseNotes.IsNewer("v0.6.9", "v0.6.9"), "the notes stay closed once this version was dismissed");
@@ -804,6 +900,8 @@ namespace Chest
             Check(ReleaseNotes.IsNewer("", "v0.6.9"), "a first launch with no saved version sees the notes, matching Toolkit");
             Check(!ReleaseNotes.IsNewer("v0.6.9", "v0.6.8"), "a newer saved version is not shown again");
             string text = ReleaseNotes.Text();
+            Check(ReleaseNotes.IsNewer("v0.6.9", "v0.6.10"), "v0.6.10 is newer than the notes already dismissed");
+            Check(text.Contains("v0.6.10") && text.Contains("Clues are detected instantly again, even when spam opening."), "the v0.6.10 note is the spam-open fix");
             Check(text.Contains("v0.6.9") && text.Contains("counts once") && text.Contains("fresh blank session") && text.Contains("square backgrounds") && text.Contains("yellow under 100K"), "the v0.6.9 notes are in player words");
             ChestFace.LoadCrest(Path.Combine(root, "assets", "branding", "kavros-crest.png"));
             try
@@ -1269,7 +1367,7 @@ namespace Chest
             string rollNew = earlyRoll.See(true, 5, "400|newx1");
             earlyNow += 40;
             string rollDrop = Stable(earlyRoll, ref earlyNow, 4, "400|newx1");
-            Check(rollOpen == "opened" && rollNew == "none" && rollDrop == "replaced", "new items before n drops replace the pending casket");
+            Check(rollOpen == "opened" && rollNew == "opened" && rollDrop == "coalesce", "new items log at once, and the reroll folds that open back into the casket");
 
             RewardSession lateRoll = new RewardSession();
             int lateNow = 0;
@@ -1299,7 +1397,7 @@ namespace Chest
             string partB = partial.See(true, 5, "216850|scrollx10|tealx1|coinsx100000|darkx1|boltsx100");
             string partC = Stable(partial, ref partNow, 5, "216850|scrollx10|tealx1|coinsx100000|darkx1|boltsx100");
             string hover = partial.See(true, 5, "216850|scrollx10|look-tealx1|coinsx100000|look-darkx1|boltsx100");
-            Check(partA == "none" && partB == "none" && partC == "opened" && hover == "none", "a loading reward is logged once, and a hover does not add one");
+            Check(partA == "opened" && partB == "replaced" && partC == "none" && hover == "opened", "a loading reward logs on the first frame and the fifth item updates it (" + partA + "/" + partB + "/" + partC + "/" + hover + ")");
 
             RewardSession sameN = new RewardSession();
             int sameNow = 0;
@@ -1381,7 +1479,7 @@ namespace Chest
             garbled.See(false, -1, null);
             string junk = garbled.See(true, 5, "999|junkx1");
             string backSame = garbled.See(true, 5, stable);
-            Check(garbledOpen == "opened" && junk == "none" && backSame == "none", "one garbled frame after a tab does not recount");
+            Check(garbledOpen == "opened" && junk == "opened" && backSame == "opened", "a different reward after a tab logs on that frame");
             tab.Reset();
             int resetNow = 0;
             tab.Clock = delegate { return resetNow; };
@@ -1446,10 +1544,12 @@ namespace Chest
             if (kind == "case-b")
             {
                 string appeared = session.See(true, start, "400|newx2");
-                if (appeared != "none") { try { Directory.Delete(dir, true); } catch (Exception) { } return false; }
+                if (appeared != "opened") { try { Directory.Delete(dir, true); } catch (Exception) { } return false; }
+                ApplyLoot(book, appeared, "new", 2, 400);
             }
             string done = Stable(session, ref now, dropped, "400|newx2");
-            if (done != "replaced") { try { Directory.Delete(dir, true); } catch (Exception) { } return false; }
+            string wantedDone = kind == "case-b" ? "coalesce" : "replaced";
+            if (done != wantedDone) { try { Directory.Delete(dir, true); } catch (Exception) { } return false; }
             ApplyLoot(book, done, "new", 2, 400);
             bool oldGone = true, kept = false;
             foreach (LootLine line in book.Lines)

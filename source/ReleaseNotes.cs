@@ -32,7 +32,10 @@ namespace Chest
 
         internal static string Text()
         {
-            return "v0.6.9\r\n"
+            return "v0.6.10\r\n"
+                + "Clues are detected instantly again, even when spam opening.\r\n"
+                + "\r\n"
+                + "v0.6.9\r\n"
                 + "Each clue now counts once. Hovering an item, alt-tabbing, or the reward window still loading no longer counts it twice.\r\n"
                 + "\r\n"
                 + "Reopening Chest starts a fresh blank session. Your history and lifetime totals are kept.\r\n"
