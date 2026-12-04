@@ -40,17 +40,15 @@ jobs:
           Set-Content -LiteralPath (Join-Path $stage 'TEST-BUILD.txt') -Encoding utf8 -Value @(
             'Chest v0.6.9 test build. This is not a GitHub release.'
             ''
-            'Unzip this folder, then double-click Chest.exe.'
+            'Unzip this download, then double-click Chest.exe.'
             'Windows with .NET Framework 4.8 is required.'
           )
           New-Item -ItemType Directory -Path preview-out | Out-Null
-          Add-Type -AssemblyName System.IO.Compression.FileSystem
-          $zip = Join-Path (Join-Path (Get-Location) 'preview-out') 'Chest-v0.6.9-test.zip'
-          [System.IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip)
+          Copy-Item -LiteralPath $stage -Destination (Join-Path 'preview-out' 'Chest') -Recurse
 
       - name: Upload test build
         uses: actions/upload-artifact@v4
         with:
           name: Chest-v0.6.9-test
-          path: preview-out/Chest-v0.6.9-test.zip
+          path: preview-out/Chest
           if-no-files-found: error
