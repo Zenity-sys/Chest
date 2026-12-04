@@ -31,6 +31,7 @@ namespace Chest
             SavedIcons(root);
             CoinBoard(root);
             ProofShots(root);
+            Notes(root);
             Pipeline(root);
             Adapt(root);
             Hold(root);
@@ -794,6 +795,48 @@ namespace Chest
                 slots.Add(slot);
             }
             return slots;
+        }
+
+        static void Notes(string root)
+        {
+            Check(!ReleaseNotes.IsNewer("v0.6.9", "v0.6.9"), "the notes stay closed once this version was dismissed");
+            Check(ReleaseNotes.IsNewer("v0.6.8", "v0.6.9"), "an older install sees the new notes");
+            Check(ReleaseNotes.IsNewer("", "v0.6.9"), "a first launch with no saved version sees the notes, matching Toolkit");
+            Check(!ReleaseNotes.IsNewer("v0.6.9", "v0.6.8"), "a newer saved version is not shown again");
+            string text = ReleaseNotes.Text();
+            Check(text.Contains("v0.6.9") && text.Contains("counts once") && text.Contains("fresh blank session") && text.Contains("square backgrounds") && text.Contains("yellow under 100K"), "the v0.6.9 notes are in player words");
+            ChestFace.LoadCrest(Path.Combine(root, "assets", "branding", "kavros-crest.png"));
+            try
+            {
+                using (Bitmap bitmap = new Bitmap(440, 340))
+                using (Graphics g = Graphics.FromImage(bitmap))
+                {
+                    ChestFace.DrawWhatsNew(g, new Rectangle(0, 0, bitmap.Width, bitmap.Height), ReleaseNotes.Text());
+                    WritePng(bitmap, "/opt/cursor/artifacts/whats-new.png");
+                }
+            }
+            catch (Exception) { }
+            Check(File.Exists("/opt/cursor/artifacts/whats-new.png"), "what's new popup drawn");
+            Frame coins = FramePng.Decode(Path.Combine(root, "assets", "icons", "coins.png"));
+            Frame water = FramePng.Decode(Path.Combine(root, "assets", "icons", "water-talisman.png"));
+            Check(coins != null && water != null, "colour and talisman sprites");
+            if (coins != null)
+            {
+                Bitmap coin = BitmapOf(coins.Bgra, coins.Width, coins.Height);
+                List<SlotView> bands = new List<SlotView>();
+                bands.Add(Slot("Coins", 99999, coin));
+                bands.Add(Slot("Coins", 200000, (Bitmap)coin.Clone()));
+                bands.Add(Slot("Coins", 15900000, (Bitmap)coin.Clone()));
+                RenderPanel(bands, 16299999, 3, true, "/opt/cursor/artifacts/stack-bands.png");
+                DisposeSlots(bands);
+            }
+            if (water != null)
+            {
+                List<SlotView> one = new List<SlotView>();
+                one.Add(Slot("Water talisman", 1, BitmapOf(water.Bgra, water.Width, water.Height)));
+                RenderPanel(one, 0, 0, false, "/opt/cursor/artifacts/water-talisman-grid.png");
+                DisposeSlots(one);
+            }
         }
 
         static void ProofShots(string root)

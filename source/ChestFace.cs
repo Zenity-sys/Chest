@@ -699,6 +699,27 @@ namespace Chest
             using (Brush ink = new SolidBrush(KavrosTheme.Text)) g.DrawString(tip, font, ink, x + 7, y + 3);
         }
 
+        public static Rectangle WhatsNewButton(Rectangle bounds)
+        {
+            return new Rectangle(bounds.X + (bounds.Width - 120) / 2, bounds.Bottom - 48, 120, 32);
+        }
+
+        public static void DrawWhatsNew(Graphics g, Rectangle bounds, string notes)
+        {
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            using (Brush bg = new SolidBrush(KavrosTheme.Bg)) g.FillRectangle(bg, bounds);
+            using (Brush gold = new SolidBrush(KavrosTheme.Gold)) g.FillRectangle(gold, bounds.X, bounds.Y, bounds.Width, 2);
+            using (Pen edge = new Pen(Color.FromArgb(36, 56, 74))) g.DrawRectangle(edge, bounds.X, bounds.Y, bounds.Width - 1, bounds.Height - 1);
+            using (Brush title = new SolidBrush(KavrosTheme.Gold))
+                g.DrawString("What's new", KavrosTheme.Display(16F), title, bounds.X + 20, bounds.Y + 16);
+            using (Brush soft = new SolidBrush(KavrosTheme.TextSoft))
+                g.DrawString(AppBranding.FullVersion, KavrosTheme.Ui(9F, false), soft, bounds.X + 22, bounds.Y + 44);
+            Rectangle body = new Rectangle(bounds.X + 20, bounds.Y + 72, Math.Max(40, bounds.Width - 40), Math.Max(40, bounds.Height - 132));
+            using (Brush ink = new SolidBrush(KavrosTheme.Text))
+                g.DrawString(notes ?? "", KavrosTheme.Ui(9F, false), ink, body);
+            DrawFlat(g, WhatsNewButton(bounds), "Got it", true, false, false);
+        }
+
         static void DrawCrest(Graphics g, Rectangle box)
         {
             if (crest == null) return;

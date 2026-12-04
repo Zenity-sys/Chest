@@ -161,6 +161,8 @@ namespace Chest
         readonly OpaqueButton closeButton = new OpaqueButton();
         SettingsForm settingsForm;
         SplashForm splashForm;
+        WhatsNewForm notesForm;
+        string seenNotes = "";
         string viewMode = "grid";
         readonly System.Windows.Forms.Timer follow = new System.Windows.Forms.Timer();
         bool refreshing;
@@ -419,9 +421,25 @@ namespace Chest
                 Opacity = 1;
                 splashForm.Hide();
                 if (settingsForm != null) settingsForm.Hide();
+                ShowNotesIfNewer();
             };
             if (!splashForm.Visible) splashForm.Show(this);
             splashForm.BringToFront();
+        }
+
+        void ShowNotesIfNewer()
+        {
+            if (!ReleaseNotes.IsNewer(seenNotes, AppBranding.FullVersion)) return;
+            if (notesForm == null || notesForm.IsDisposed) notesForm = new WhatsNewForm();
+            notesForm.GotIt = delegate
+            {
+                seenNotes = AppBranding.FullVersion;
+                SavePanel();
+            };
+            notesForm.PlaceOn(this);
+            if (!notesForm.Visible) notesForm.Show(this);
+            notesForm.BringToFront();
+            notesForm.Invalidate();
         }
 
         void ShowSettings()
@@ -1082,6 +1100,7 @@ namespace Chest
                 {
                     string[] parts = line.Split('\t');
                     if (parts.Length == 2 && parts[0] == "collapsed") collapsed = parts[1] == "true";
+                    if (parts.Length == 2 && parts[0] == "seen-notes") seenNotes = parts[1];
                     int x, y;
                     if (parts.Length == 3 && parts[0] == "offset" && int.TryParse(parts[1], out x) && int.TryParse(parts[2], out y))
                     {
@@ -1100,7 +1119,8 @@ namespace Chest
                 Directory.CreateDirectory(dataRoot);
                 File.WriteAllLines(PanelPath, new string[] {
                     "collapsed\t" + (collapsed ? "true" : "false"),
-                    "offset\t" + offset.X + "\t" + offset.Y
+                    "offset\t" + offset.X + "\t" + offset.Y,
+                    "seen-notes\t" + (seenNotes ?? "").Replace("\t", " ").Replace("\r", " ").Replace("\n", " ")
                 });
             }
             catch (Exception ex) { CrashLog.Write(ex); }
