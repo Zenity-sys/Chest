@@ -45,7 +45,8 @@ namespace Chest
     {
         public const int IconBox = 32;
         public const int IconGap = 4;
-        static readonly Color Well = Color.FromArgb(13, 23, 32);
+        // Same colour as the panel. A lighter well read as a square behind each icon.
+        static readonly Color Well = KavrosTheme.Bg;
         static readonly Color RowLine = Color.FromArgb(25, 40, 51);
         static readonly Color Mint = Color.FromArgb(135, 220, 181);
         static Bitmap crest;
@@ -97,7 +98,31 @@ namespace Chest
             return text.ToString();
         }
 
+        public static int CountWidth(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return 0;
+            Size size = TextRenderer.MeasureText(text, CountFont(), new Size(400, 40), TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+            return size.Width + 2;
+        }
+
+        public static int CountSpan(IList<SlotView> slots)
+        {
+            int span = 0;
+            if (slots == null) return 0;
+            for (int i = 0; i < slots.Count; i++)
+            {
+                int width = CountWidth(StackText.Format(slots[i].Quantity));
+                if (width > span) span = width;
+            }
+            return span;
+        }
+
         public static FaceLayout Measure(Rectangle bounds, string mode, int icon, int count, bool history, int historyCount)
+        {
+            return Measure(bounds, mode, icon, count, history, historyCount, 0);
+        }
+
+        public static FaceLayout Measure(Rectangle bounds, string mode, int icon, int count, bool history, int historyCount, int labelWidth)
         {
             if (icon > IconBox) icon = IconBox;
             if (icon < 16) icon = 16;
@@ -135,18 +160,26 @@ namespace Chest
             }
             else
             {
-                face.CellW = icon + 2;
-                face.CellH = icon + 2;
+                // A real slot: the icon keeps its size, and the stack number sits in the corner.
+                int text = Math.Max(0, labelWidth);
+                int cell = Math.Max(icon + 16, text + 8);
+                face.CellW = cell;
+                face.CellH = icon + 14;
                 face.Columns = Math.Max(1, usable / face.CellW);
                 int rows = count <= 0 ? 0 : (count + face.Columns - 1) / face.Columns;
-                face.ContentHeight = rows * face.CellH;
+                face.ContentHeight = rows * face.CellH + 8;
             }
             return face;
         }
 
         public static int Hit(Rectangle bounds, Point point, string mode, int icon, int count, bool history, int historyCount)
         {
-            FaceLayout face = Measure(bounds, mode, icon, count, history, historyCount);
+            return Hit(bounds, point, mode, icon, count, history, historyCount, 0);
+        }
+
+        public static int Hit(Rectangle bounds, Point point, string mode, int icon, int count, bool history, int historyCount, int labelWidth)
+        {
+            FaceLayout face = Measure(bounds, mode, icon, count, history, historyCount, labelWidth);
             if (face.HistoryButton.Contains(point)) return 0;
             if (face.UndoButton.Contains(point)) return 1;
             if (face.ResetButton.Contains(point)) return 6;
@@ -159,8 +192,13 @@ namespace Chest
 
         public static int HitSlot(Rectangle bounds, Point point, int scroll, string mode, int icon, int count, bool history, int historyCount)
         {
+            return HitSlot(bounds, point, scroll, mode, icon, count, history, historyCount, 0);
+        }
+
+        public static int HitSlot(Rectangle bounds, Point point, int scroll, string mode, int icon, int count, bool history, int historyCount, int labelWidth)
+        {
             if (history || count <= 0) return -1;
-            FaceLayout face = Measure(bounds, mode, icon, count, false, 0);
+            FaceLayout face = Measure(bounds, mode, icon, count, false, 0, labelWidth);
             if (!face.Well.Contains(point)) return -1;
             int x = point.X - face.Well.X;
             int y = point.Y - face.Well.Y + scroll;
@@ -176,7 +214,12 @@ namespace Chest
 
         public static int MaxScroll(Rectangle bounds, string mode, int icon, int count, bool history, int historyCount)
         {
-            FaceLayout face = Measure(bounds, mode, icon, count, history, historyCount);
+            return MaxScroll(bounds, mode, icon, count, history, historyCount, 0);
+        }
+
+        public static int MaxScroll(Rectangle bounds, string mode, int icon, int count, bool history, int historyCount, int labelWidth)
+        {
+            FaceLayout face = Measure(bounds, mode, icon, count, history, historyCount, labelWidth);
             return Math.Max(0, face.ContentHeight - face.Well.Height);
         }
 
@@ -185,16 +228,17 @@ namespace Chest
             if (string.IsNullOrEmpty(mode)) mode = "grid";
             int count = slots == null ? 0 : slots.Count;
             int historyCount = opens == null ? 0 : opens.Count;
+            int labels = CountSpan(slots);
             if (scroll < 0) scroll = 0;
-            int maxScroll = MaxScroll(bounds, mode, icon, count, history, historyCount);
+            int maxScroll = MaxScroll(bounds, mode, icon, count, history, historyCount, labels);
             if (scroll > maxScroll) scroll = maxScroll;
-            FaceLayout face = Measure(bounds, mode, icon, count, history, historyCount);
+            FaceLayout face = Measure(bounds, mode, icon, count, history, historyCount, labels);
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             using (Brush bg = new SolidBrush(KavrosTheme.Bg)) g.FillRectangle(bg, bounds);
 
             string chip = logged ? "CASKET LOGGED" : "WATCHING";
             DrawChip(g, bounds.X + 12, bounds.Y + 8, chip, logged);
-            string detailText = string.IsNullOrEmpty(detail) ? (caskets > 0 ? "Opening " + caskets : "Open a clue casket") : detail;
+            string detailText = string.IsNullOrEmpty(detail) ? (caskets > 0 ? "Ready for the next casket" : "Open a clue casket") : detail;
             using (Brush ink = new SolidBrush(KavrosTheme.Text))
                 g.DrawString(detailText, KavrosTheme.Ui(9F, false), ink, bounds.X + 12, bounds.Y + 30);
             DrawFlat(g, face.GridToggle, "Grid", mode != "list", hot == 4, down == 4);
@@ -482,7 +526,8 @@ namespace Chest
                     }
                     string qty = StackText.Format(slot.Quantity);
                     SizeF size = g.MeasureString(qty, KavrosTheme.Ui(9F, true));
-                    g.DrawString(qty, KavrosTheme.Ui(9F, true), ink, face.Well.Right - 12 - size.Width, y + 4);
+                    using (Brush qtyInk = new SolidBrush(StackText.Ink(slot.Quantity)))
+                        g.DrawString(qty, KavrosTheme.Ui(9F, true), qtyInk, face.Well.Right - 12 - size.Width, y + 4);
                 }
             }
             g.Clip = old;
@@ -498,11 +543,13 @@ namespace Chest
                 SlotView slot = slots[i];
                 int col = i % face.Columns;
                 int row = i / face.Columns;
-                int x = face.Well.X + col * face.CellW;
-                int y = face.Well.Y + row * face.CellH - scroll;
+                int x = face.Well.X + 6 + col * face.CellW;
+                int y = face.Well.Y + 6 + row * face.CellH - scroll;
                 if (y > face.Well.Bottom || y + face.CellH < face.Well.Top) continue;
-                DrawSprite(g, slot.Image, new Rectangle(x, y, icon, icon), icon);
-                DrawCount(g, StackText.Format(slot.Quantity), x + 1, y);
+                int ix = x + 2;
+                int iy = y + 2;
+                DrawSprite(g, slot.Image, new Rectangle(ix, iy, icon, icon), icon);
+                DrawCount(g, slot.Quantity, x + 1, y);
             }
             g.PixelOffsetMode = PixelOffsetMode.Default;
             g.Clip = old;
@@ -523,9 +570,15 @@ namespace Chest
             int ix = box.X + Math.Max(0, (box.Width - dw) / 2);
             int iy = box.Y + Math.Max(0, (box.Height - dh) / 2);
             InterpolationMode old = g.InterpolationMode;
+            PixelOffsetMode offset = g.PixelOffsetMode;
+            CompositingMode composite = g.CompositingMode;
             g.InterpolationMode = InterpolationMode.NearestNeighbor;
+            g.PixelOffsetMode = PixelOffsetMode.Half;
+            g.CompositingMode = CompositingMode.SourceOver;
             g.DrawImage(image, new Rectangle(ix, iy, dw, dh));
             g.InterpolationMode = old;
+            g.PixelOffsetMode = offset;
+            g.CompositingMode = composite;
         }
 
         static Font countFont;
@@ -533,7 +586,7 @@ namespace Chest
         static Font CountFont()
         {
             if (countFont != null) return countFont;
-            try { countFont = new Font("Tahoma", 7.5F, FontStyle.Bold, GraphicsUnit.Point); }
+            try { countFont = new Font("Tahoma", 7F, FontStyle.Bold, GraphicsUnit.Point); }
             catch (Exception) { countFont = null; }
             if (countFont == null)
             {
@@ -543,16 +596,17 @@ namespace Chest
             return countFont;
         }
 
-        static void DrawCount(Graphics g, string text, float x, float y)
+        static void DrawCount(Graphics g, long quantity, float x, float y)
         {
+            string text = StackText.Format(quantity);
             TextRenderingHint hint = g.TextRenderingHint;
             g.TextRenderingHint = TextRenderingHint.SingleBitPerPixelGridFit;
             Font font = CountFont();
             using (Brush shadow = new SolidBrush(Color.Black))
-            using (Brush yellow = new SolidBrush(Color.FromArgb(255, 255, 0)))
+            using (Brush ink = new SolidBrush(StackText.Ink(quantity)))
             {
                 g.DrawString(text, font, shadow, x + 1, y + 1);
-                g.DrawString(text, font, yellow, x, y);
+                g.DrawString(text, font, ink, x, y);
             }
             g.TextRenderingHint = hint;
         }
@@ -643,6 +697,25 @@ namespace Chest
             using (Brush fill = new SolidBrush(Color.FromArgb(19, 33, 44))) g.FillRectangle(fill, box);
             using (Pen pen = new Pen(KavrosTheme.GoldEdge)) g.DrawRectangle(pen, box);
             using (Brush ink = new SolidBrush(KavrosTheme.Text)) g.DrawString(tip, font, ink, x + 7, y + 3);
+        }
+
+        public static Rectangle WhatsNewButton(Rectangle bounds)
+        {
+            return new Rectangle(bounds.X + (bounds.Width - 120) / 2, bounds.Bottom - 48, 120, 32);
+        }
+
+        public static void DrawWhatsNew(Graphics g, Rectangle bounds, string notes)
+        {
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            using (Brush bg = new SolidBrush(KavrosTheme.Bg)) g.FillRectangle(bg, bounds);
+            using (Brush gold = new SolidBrush(KavrosTheme.Gold)) g.FillRectangle(gold, bounds.X, bounds.Y, bounds.Width, 2);
+            using (Pen edge = new Pen(Color.FromArgb(36, 56, 74))) g.DrawRectangle(edge, bounds.X, bounds.Y, bounds.Width - 1, bounds.Height - 1);
+            using (Brush title = new SolidBrush(KavrosTheme.Gold))
+                g.DrawString("What's new", KavrosTheme.Display(16F), title, bounds.X + 20, bounds.Y + 16);
+            Rectangle body = new Rectangle(bounds.X + 20, bounds.Y + 52, Math.Max(40, bounds.Width - 40), Math.Max(40, bounds.Height - 112));
+            using (Brush ink = new SolidBrush(KavrosTheme.Text))
+                g.DrawString(notes ?? "", KavrosTheme.Ui(9F, false), ink, body);
+            DrawFlat(g, WhatsNewButton(bounds), "Got it", true, false, false);
         }
 
         static void DrawCrest(Graphics g, Rectangle box)

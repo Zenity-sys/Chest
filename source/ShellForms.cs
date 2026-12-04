@@ -40,6 +40,58 @@ namespace Chest
         }
     }
 
+    internal sealed class WhatsNewForm : Form
+    {
+        public Action GotIt;
+        public WhatsNewForm()
+        {
+            FormBorderStyle = FormBorderStyle.None;
+            StartPosition = FormStartPosition.CenterScreen;
+            ShowInTaskbar = false;
+            AutoScaleMode = AutoScaleMode.None;
+            ClientSize = new Size(440, 340);
+            BackColor = KavrosTheme.Bg;
+            ForeColor = KavrosTheme.Text;
+            Font = KavrosTheme.Ui(9F, false);
+            DoubleBuffered = true;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            Text = "What's new";
+        }
+
+        public void PlaceOn(Form owner)
+        {
+            if (owner == null) return;
+            int x = owner.Left + Math.Max(0, (owner.Width - Width) / 2);
+            int y = owner.Top + Math.Max(0, (owner.Height - Height) / 2);
+            Location = new Point(x, y);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            ChestFace.DrawWhatsNew(e.Graphics, ClientRectangle, ReleaseNotes.Text());
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (e.Button != MouseButtons.Left) return;
+            if (!ChestFace.WhatsNewButton(ClientRectangle).Contains(e.Location)) return;
+            if (GotIt != null) GotIt();
+            Hide();
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (e.CloseReason == CloseReason.UserClosing)
+            {
+                e.Cancel = true;
+                Hide();
+                return;
+            }
+            base.OnFormClosing(e);
+        }
+    }
+
     internal sealed class SettingsForm : Form
     {
         readonly ComboBox windows;

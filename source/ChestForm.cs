@@ -56,9 +56,10 @@ namespace Chest
         }
         int IconSize { get { return Grid.Icon > ChestFace.IconBox ? ChestFace.IconBox : Math.Max(16, Grid.Icon); } }
         int HistoryCount { get { return Opens == null ? 0 : Opens.Count; } }
+        int Labels { get { return ChestFace.CountSpan(Slots); } }
         int MaxScroll()
         {
-            return ChestFace.MaxScroll(ClientRectangle, Mode, IconSize, Slots.Count, HistoryOpen, HistoryCount);
+            return ChestFace.MaxScroll(ClientRectangle, Mode, IconSize, Slots.Count, HistoryOpen, HistoryCount, Labels);
         }
         protected override void OnPaintBackground(PaintEventArgs e) { }
         protected override void OnMouseWheel(MouseEventArgs e)
@@ -72,9 +73,9 @@ namespace Chest
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            int hit = ChestFace.Hit(ClientRectangle, e.Location, Mode, IconSize, Slots.Count, HistoryOpen, HistoryCount);
+            int hit = ChestFace.Hit(ClientRectangle, e.Location, Mode, IconSize, Slots.Count, HistoryOpen, HistoryCount, Labels);
             if (hit != hot) { hot = hit; Invalidate(); }
-            int index = ChestFace.HitSlot(ClientRectangle, e.Location, scroll, Mode, IconSize, Slots.Count, HistoryOpen, HistoryCount);
+            int index = ChestFace.HitSlot(ClientRectangle, e.Location, scroll, Mode, IconSize, Slots.Count, HistoryOpen, HistoryCount, Labels);
             SlotView slot = index < 0 ? null : Slots[index];
             string next = slot == null || string.IsNullOrEmpty(slot.Name) ? null : slot.Name + " × " + ChestFace.Group(slot.Quantity);
             if (next != tip || tipAt != e.Location) { tip = next; tipAt = e.Location; Invalidate(); }
@@ -91,13 +92,13 @@ namespace Chest
         {
             base.OnMouseDown(e);
             if (e.Button != MouseButtons.Left) return;
-            down = ChestFace.Hit(ClientRectangle, e.Location, Mode, IconSize, Slots.Count, HistoryOpen, HistoryCount);
+            down = ChestFace.Hit(ClientRectangle, e.Location, Mode, IconSize, Slots.Count, HistoryOpen, HistoryCount, Labels);
             Invalidate();
         }
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
-            int hit = ChestFace.Hit(ClientRectangle, e.Location, Mode, IconSize, Slots.Count, HistoryOpen, HistoryCount);
+            int hit = ChestFace.Hit(ClientRectangle, e.Location, Mode, IconSize, Slots.Count, HistoryOpen, HistoryCount, Labels);
             int was = down;
             down = -1;
             Invalidate();
@@ -160,6 +161,8 @@ namespace Chest
         readonly OpaqueButton closeButton = new OpaqueButton();
         SettingsForm settingsForm;
         SplashForm splashForm;
+        WhatsNewForm notesForm;
+        string seenNotes = "";
         string viewMode = "grid";
         readonly System.Windows.Forms.Timer follow = new System.Windows.Forms.Timer();
         bool refreshing;
@@ -418,9 +421,25 @@ namespace Chest
                 Opacity = 1;
                 splashForm.Hide();
                 if (settingsForm != null) settingsForm.Hide();
+                ShowNotesIfNewer();
             };
             if (!splashForm.Visible) splashForm.Show(this);
             splashForm.BringToFront();
+        }
+
+        void ShowNotesIfNewer()
+        {
+            if (!ReleaseNotes.IsNewer(seenNotes, AppBranding.FullVersion)) return;
+            if (notesForm == null || notesForm.IsDisposed) notesForm = new WhatsNewForm();
+            notesForm.GotIt = delegate
+            {
+                seenNotes = AppBranding.FullVersion;
+                SavePanel();
+            };
+            notesForm.PlaceOn(this);
+            if (!notesForm.Visible) notesForm.Show(this);
+            notesForm.BringToFront();
+            notesForm.Invalidate();
         }
 
         void ShowSettings()
@@ -593,7 +612,7 @@ namespace Chest
                 selected = chosen.Handle;
                 selectedPid = chosen.ProcessId;
                 clientLabel.Text = "|  " + chosen.Display;
-                Say("Opening " + book.Caskets);
+                Say(book.Caskets > 0 ? "Ready for the next casket" : "Open a clue casket");
             }
             else if (windows.Items.Count > 0) windows.SelectedIndex = 0;
             else
@@ -614,7 +633,7 @@ namespace Chest
             session.Reset();
             clientEpoch++;
             clientLabel.Text = window == null ? "|" : "|  " + window.Display;
-            Say(window == null ? "Looking for the game window." : "Opening " + book.Caskets);
+            Say(window == null ? "Looking for the game window." : (book.Caskets > 0 ? "Ready for the next casket" : "Open a clue casket"));
         }
 
         void Watch()
@@ -817,7 +836,7 @@ namespace Chest
             else if (action == "replaced") book.ReplaceLast(lines, shot.Value);
             else book.Commit(lines, shot.Value);
             RefreshGrid();
-            Say(book.Caskets > 0 ? "Opening " + book.Caskets : "Open a clue casket");
+            Say(book.Caskets > 0 ? "Ready for the next casket" : "Open a clue casket");
         }
 
         void QueueLookup(string id, byte[] cleaned, int width, int height, int seenQuantity)
@@ -905,35 +924,14 @@ namespace Chest
         {
             Bitmap cached;
             if (pictures.TryGetValue(line.Id, out cached)) return cached;
-            IconRef icon = IconLibrary.Resolve(icons, line.Id, line.Name);
-            if (icon != null)
-                return Remember(line.Id, new Frame(icon.Bgra, icon.Width, icon.Height));
-            if (line.Unknown && line.Id != null && line.Id.StartsWith("unknown-") && line.Id.Length > "unknown-".Length)
-            {
-                string file = Path.Combine(book.UnknownDirectory, line.Id.Substring("unknown-".Length) + ".png");
-                Frame frame = File.Exists(file) ? FramePng.Decode(file) : null;
-                if (frame != null)
-                {
-                    byte[] cleaned = Noted.CleanForDisplay(frame.Bgra, frame.Width, frame.Height);
-                    return Remember(line.Id, new Frame(cleaned, frame.Width, frame.Height));
-                }
-            }
+            Frame frame = IconLibrary.LoadSaved(icons, line.Id, line.Name, book.UnknownDirectory);
+            if (frame != null) return Remember(line.Id, frame);
             return Remember(line.Id, IconLibrary.Placeholder());
         }
 
         Bitmap Remember(string id, Frame frame)
         {
-            Bitmap bitmap = new Bitmap(frame.Width, frame.Height, PixelFormat.Format32bppArgb);
-            BitmapData data = bitmap.LockBits(new Rectangle(0, 0, frame.Width, frame.Height), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
-            try
-            {
-                int stride = data.Stride;
-                if (stride == frame.Width * 4) System.Runtime.InteropServices.Marshal.Copy(frame.Bgra, 0, data.Scan0, frame.Bgra.Length);
-                else
-                    for (int y = 0; y < frame.Height; y++)
-                        System.Runtime.InteropServices.Marshal.Copy(frame.Bgra, y * frame.Width * 4, IntPtr.Add(data.Scan0, y * stride), frame.Width * 4);
-            }
-            finally { bitmap.UnlockBits(data); }
+            Bitmap bitmap = FramePng.ToBitmap(frame);
             pictures[id] = bitmap;
             return bitmap;
         }
@@ -1102,6 +1100,7 @@ namespace Chest
                 {
                     string[] parts = line.Split('\t');
                     if (parts.Length == 2 && parts[0] == "collapsed") collapsed = parts[1] == "true";
+                    if (parts.Length == 2 && parts[0] == "seen-notes") seenNotes = parts[1];
                     int x, y;
                     if (parts.Length == 3 && parts[0] == "offset" && int.TryParse(parts[1], out x) && int.TryParse(parts[2], out y))
                     {
@@ -1120,7 +1119,8 @@ namespace Chest
                 Directory.CreateDirectory(dataRoot);
                 File.WriteAllLines(PanelPath, new string[] {
                     "collapsed\t" + (collapsed ? "true" : "false"),
-                    "offset\t" + offset.X + "\t" + offset.Y
+                    "offset\t" + offset.X + "\t" + offset.Y,
+                    "seen-notes\t" + (seenNotes ?? "").Replace("\t", " ").Replace("\r", " ").Replace("\n", " ")
                 });
             }
             catch (Exception ex) { CrashLog.Write(ex); }

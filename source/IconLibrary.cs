@@ -19,7 +19,7 @@ namespace Chest
     {
         public string Name = "Unknown";
         public string Group = "";
-        public double Score, Second;
+        public double Score, Second, Shape;
         public bool Known;
         public string Candidate = "";
     }
@@ -174,34 +174,46 @@ namespace Chest
         {
             IconHit hit = new IconHit();
             if (icons == null || query == null) return hit;
+            int queryInk = 0;
+            int pixels = query.Length / 4;
+            for (int p = 0; p < pixels; p++)
+                if (query[p * 4 + 3] >= 128) queryInk++;
             foreach (IconRef icon in icons)
             {
                 if (icon.Patch == null) continue;
-                int sad = 0, n = 0;
-                int pixels = query.Length / 4;
+                int sad = 0, n = 0, iconInk = 0;
                 for (int p = 0; p < pixels; p++)
                 {
                     int i = p * 4;
-                    if (icon.Patch[i + 3] < 128 || query[i + 3] < 128) continue;
+                    bool q = query[i + 3] >= 128;
+                    bool ink = icon.Patch[i + 3] >= 128;
+                    if (ink) iconInk++;
+                    if (!ink || !q) continue;
                     sad += Math.Abs(query[i + 2] - icon.Patch[i + 2]) + Math.Abs(query[i + 1] - icon.Patch[i + 1]) + Math.Abs(query[i] - icon.Patch[i]);
                     n++;
                 }
                 if (n < 16) continue;
                 double score = 1.0 - sad / (n * 765.0);
+                int union = queryInk + iconInk - n;
+                double shape = union <= 0 ? 0 : n / (double)union;
                 string group = string.IsNullOrEmpty(icon.Group) ? icon.Name : icon.Group;
                 string best = string.IsNullOrEmpty(hit.Group) ? hit.Name : hit.Group;
                 if (score > hit.Score)
                 {
                     if (!string.IsNullOrEmpty(best) && best != group) hit.Second = hit.Score;
                     hit.Score = score;
+                    hit.Shape = shape;
                     hit.Name = icon.Name;
                     hit.Group = icon.Group;
                 }
                 else if (group != best && score > hit.Second) hit.Second = score;
             }
             double margin = hit.Score - hit.Second;
-            hit.Known = hit.Score >= minimum && margin >= 0.03;
-            if (!hit.Known && hit.Score >= minimum && hit.Score >= 0.945 && margin >= 0.012) hit.Known = true;
+            // Colour on the overlap is not enough: a teal item can score like plated
+            // salvage, and a small dark item like a yew seed, when the silhouettes differ.
+            bool colour = hit.Score >= minimum && margin >= 0.03;
+            bool close = hit.Score >= minimum && hit.Score >= 0.945 && margin >= 0.012;
+            hit.Known = (colour || close) && hit.Shape >= 0.78;
             hit.Candidate = hit.Name;
             if (!hit.Known) { hit.Name = "Unknown"; hit.Group = ""; }
             return hit;
@@ -326,6 +338,33 @@ namespace Chest
         }
 
         // A gold mark so a slot is never an empty number after an upgrade.
+        // A saved line is named from the catalog, then from the unknown crop, then from the wiki cache.
+        public static Frame LoadSaved(List<IconRef> icons, string id, string name, string unknownDirectory)
+        {
+            IconRef icon = Resolve(icons, id, name);
+            if (icon != null) return new Frame(icon.Bgra, icon.Width, icon.Height);
+            string crop = CropPath(unknownDirectory, id);
+            if (!string.IsNullOrEmpty(crop))
+            {
+                Frame frame = FramePng.Decode(crop);
+                if (frame != null) return frame;
+            }
+            string cached = WikiLookup.FindCached(id, name);
+            if (!string.IsNullOrEmpty(cached)) return FramePng.Decode(cached);
+            return null;
+        }
+
+        public static string CropPath(string directory, string id)
+        {
+            if (string.IsNullOrEmpty(directory) || string.IsNullOrEmpty(id)) return null;
+            string hash = "";
+            if (id.StartsWith("item-") && id.Length > "item-".Length) hash = id.Substring("item-".Length);
+            else if (id.StartsWith("unknown-") && id.Length > "unknown-".Length) hash = id.Substring("unknown-".Length);
+            if (hash.Length == 0) return null;
+            string path = Path.Combine(directory, hash + ".png");
+            return File.Exists(path) ? path : null;
+        }
+
         public static Frame Placeholder()
         {
             int n = 32;
@@ -358,6 +397,33 @@ namespace Chest
                     return FromBitmap(source);
             }
             catch (Exception ex) { CrashLog.Write(ex); return null; }
+        }
+
+        public static Bitmap ToBitmap(Frame frame)
+        {
+            if (frame == null) return new Bitmap(1, 1, PixelFormat.Format32bppArgb);
+            byte[] shown = Noted.ClearSquare(frame.Bgra, frame.Width, frame.Height);
+            if (shown == null) shown = frame.Bgra;
+            Bitmap bitmap = new Bitmap(frame.Width, frame.Height, PixelFormat.Format32bppArgb);
+            BitmapData data = bitmap.LockBits(new Rectangle(0, 0, frame.Width, frame.Height), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+            try
+            {
+                int stride = data.Stride;
+                if (stride == frame.Width * 4) System.Runtime.InteropServices.Marshal.Copy(shown, 0, data.Scan0, Math.Min(shown.Length, stride * frame.Height));
+                else
+                    for (int y = 0; y < frame.Height; y++)
+                        System.Runtime.InteropServices.Marshal.Copy(shown, y * frame.Width * 4, IntPtr.Add(data.Scan0, y * stride), frame.Width * 4);
+            }
+            finally { bitmap.UnlockBits(data); }
+            // LockBits does not mark the bitmap as having alpha, so GDI+ paints the
+            // transparent pixels as a solid square. Touching a pixel the alpha-aware
+            // way turns that flag on and the square disappears.
+            if (frame.Width > 0 && frame.Height > 0)
+            {
+                Color corner = bitmap.GetPixel(0, 0);
+                bitmap.SetPixel(0, 0, corner);
+            }
+            return bitmap;
         }
 
         public static Frame FromBitmap(Bitmap source)

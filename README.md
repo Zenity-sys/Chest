@@ -8,7 +8,7 @@ It is a Windows .NET Framework 4.8 program. Download **Setup.exe** from [Release
 
 1. Start Kavros, then start Chest.
 2. Pick your game window. If you renamed it in Companion, that name shows up here.
-3. Open caskets. Chest counts a casket as soon as the TRAIL COMPLETE window is on screen. It logs that window once. It replaces that casket only when the reroll number drops by one. The same window is not counted again while it stays open. The next window, after this one closes, is a new casket.
+3. Open caskets. Chest waits until the reward has held still, then logs that window once. It replaces that casket only when the reroll number drops by one. Hovering, alt-tabbing, or the window blinking does not count it again. A different reward value, or a new casket, does.
 4. The chest is everything opened this session. **Grid** shows the item icons with a yellow count. **List** shows the icon, the name, and the quantity. Switch them on the panel or in Settings. Rest the pointer on an icon to see its name and count.
 5. **Session value** adds up the value shown on each casket. A reroll replaces that casket's value. **Opened clues** is how many caskets are logged. Chest does not price each item.
 6. **History** lists each casket. **Undo last** removes the last one. **Unknown** opens the folder of icons Chest could not name. **Debug** saves a zip of the current capture and the recent detection log. **Reset session**, in Settings, clears everything. Click Undo or Reset twice. Totals are saved in `%LocalAppData%\ChestData`.
@@ -27,7 +27,7 @@ Chest only looks at the screen. It does not read game memory and it does not cli
 
 ## This build
 
-v0.6.8 is tuned on a modern interface, about a 2560×1369 client, at 96 DPI. The reward panel in those shots is 396×239 and sits just left of centre. The reader checks the gold **TRAIL COMPLETE!** title, not just the red tab, then reads the item strip, the yellow stack numbers, and the reward value line. A noted reward is stored as the plain item.
+v0.6.9 is tuned on a modern interface, about a 2560×1369 client, at 96 DPI. The reward panel in those shots is 396×239 and sits just left of centre. The reader checks the gold **TRAIL COMPLETE!** title, not just the red tab, then reads the item strip, the yellow stack numbers, and the reward value line. A noted reward is stored as the plain item. A reward is logged once its items have held still, and that same reward is not logged again. Reopening Chest starts a new session. History and the lifetime chest are kept.
 
 Stack digits are 0–9, including a yellow count drawn on a bright icon. Reward values use digits 0–9.
 
@@ -35,7 +35,7 @@ Named rewards use the clean item sprites. A screen crop is shown only when no sp
 
 ## Releases
 
-Push a tag that matches the first three parts of the version in `source/app.manifest`. The current tag to publish is `v0.6.8`. The window shows v0.6.8. The Windows workflow builds with `source/build.ps1`, packs the exe and the `assets` folder, and publishes:
+Push a tag that matches the first three parts of the version in `source/app.manifest`. The current tag to publish is `v0.6.9`. The window shows v0.6.9. The Windows workflow builds with `source/build.ps1`, packs the exe and the `assets` folder, and publishes:
 
 - `Chest-win-Setup.exe`
 - `Chest-win-Portable.zip`

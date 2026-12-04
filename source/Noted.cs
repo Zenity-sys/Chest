@@ -143,6 +143,103 @@ namespace Chest
             stack[sp++] = i;
         }
 
+        // A flat square behind the item (a wiki matte, or a faint slot) is not part of the icon.
+        // The item's own colour, including a page or a dark piece of gear, is left alone.
+        public static byte[] ClearSquare(byte[] bgra, int width, int height)
+        {
+            if (bgra == null || width < 8 || height < 8) return bgra;
+            byte[] copy = new byte[bgra.Length];
+            Buffer.BlockCopy(bgra, 0, copy, 0, bgra.Length);
+            int borderN = 0, borderOpaque = 0;
+            int[] buckets = new int[32 * 32 * 32];
+            for (int y = 0; y < height; y++)
+                for (int x = 0; x < width; x++)
+                {
+                    if (x >= 2 && y >= 2 && x < width - 2 && y < height - 2) continue;
+                    borderN++;
+                    int o = (y * width + x) * 4;
+                    if (copy[o + 3] < 128) continue;
+                    borderOpaque++;
+                    int b = copy[o], g = copy[o + 1], r = copy[o + 2];
+                    buckets[(r / 8) + (g / 8) * 32 + (b / 8) * 1024]++;
+                }
+            if (borderN == 0 || borderOpaque * 4 < borderN) return copy;
+            int best = 0, key = 0;
+            for (int i = 0; i < buckets.Length; i++)
+                if (buckets[i] > best) { best = buckets[i]; key = i; }
+            if (best * 2 < borderOpaque) return copy;
+            int sr = (key % 32) * 8 + 4;
+            int sg = ((key / 32) % 32) * 8 + 4;
+            int sb = (key / 1024) * 8 + 4;
+            if (Math.Max(sr, Math.Max(sg, sb)) - Math.Min(sr, Math.Min(sg, sb)) > 22) return copy;
+            int centerN = 0, centerSame = 0;
+            int x0 = width / 3, x1 = width - width / 3, y0 = height / 3, y1 = height - height / 3;
+            for (int y = y0; y < y1; y++)
+                for (int x = x0; x < x1; x++)
+                {
+                    int o = (y * width + x) * 4;
+                    if (copy[o + 3] < 128) continue;
+                    centerN++;
+                    if (Near(copy[o + 2], copy[o + 1], copy[o], sr, sg, sb)) centerSame++;
+                }
+            if (centerN > 0 && centerSame * 2 > centerN) return copy;
+            bool[] drop = new bool[width * height];
+            int[] queue = new int[width * height];
+            int qh = 0, qt = 0;
+            for (int y = 0; y < height; y++)
+                for (int x = 0; x < width; x++)
+                {
+                    if (x != 0 && y != 0 && x != width - 1 && y != height - 1) continue;
+                    int i = y * width + x;
+                    if (!Matte(copy, i * 4, sr, sg, sb)) continue;
+                    drop[i] = true;
+                    queue[qt++] = i;
+                }
+            while (qh < qt)
+            {
+                int i = queue[qh++];
+                int x = i % width, y = i / width;
+                PushMatte(copy, drop, queue, ref qt, width, height, x + 1, y, sr, sg, sb);
+                PushMatte(copy, drop, queue, ref qt, width, height, x - 1, y, sr, sg, sb);
+                PushMatte(copy, drop, queue, ref qt, width, height, x, y + 1, sr, sg, sb);
+                PushMatte(copy, drop, queue, ref qt, width, height, x, y - 1, sr, sg, sb);
+            }
+            int dropped = 0, remain = 0;
+            int n = width * height;
+            for (int i = 0; i < n; i++)
+            {
+                if (copy[i * 4 + 3] < 128) continue;
+                if (drop[i]) dropped++;
+                else remain++;
+            }
+            if (dropped < 12 || remain < 20) return copy;
+            for (int i = 0; i < n; i++)
+                if (drop[i]) copy[i * 4 + 3] = 0;
+            return copy;
+        }
+
+        static bool Near(int r, int g, int b, int sr, int sg, int sb)
+        {
+            return Math.Abs(r - sr) + Math.Abs(g - sg) + Math.Abs(b - sb) <= 28;
+        }
+
+        static bool Matte(byte[] px, int o, int sr, int sg, int sb)
+        {
+            if (px[o + 3] < 128) return false;
+            int b = px[o], g = px[o + 1], r = px[o + 2];
+            if (Math.Max(r, Math.Max(g, b)) - Math.Min(r, Math.Min(g, b)) > 22) return false;
+            return Near(r, g, b, sr, sg, sb);
+        }
+
+        static void PushMatte(byte[] px, bool[] drop, int[] queue, ref int qt, int width, int height, int x, int y, int sr, int sg, int sb)
+        {
+            if (x < 0 || y < 0 || x >= width || y >= height) return;
+            int i = y * width + x;
+            if (drop[i] || !Matte(px, i * 4, sr, sg, sb)) return;
+            drop[i] = true;
+            queue[qt++] = i;
+        }
+
         public static byte[] CleanForDisplay(byte[] bgra, int width, int height)
         {
             if (bgra == null || width < 2 || height < 2) return bgra;

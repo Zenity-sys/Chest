@@ -1,0 +1,54 @@
+name: Test build
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build
+        shell: pwsh
+        run: ./source/build.ps1
+
+      - name: Test
+        shell: pwsh
+        run: ./Chest.exe --test
+
+      - name: Pack a portable zip
+        shell: pwsh
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP 'Chest'
+          New-Item -ItemType Directory -Path $stage | Out-Null
+          Copy-Item -LiteralPath @(
+            'Chest.exe',
+            'Velopack.dll',
+            'Newtonsoft.Json.dll',
+            'Chest.exe.config'
+          ) -Destination $stage
+          Copy-Item -LiteralPath 'assets' -Destination (Join-Path $stage 'assets') -Recurse
+          foreach ($doc in @('README.md', 'LICENSE.txt', 'CHANGELOG.md', 'THIRD_PARTY.txt')) {
+            Copy-Item -LiteralPath $doc -Destination (Join-Path $stage $doc)
+          }
+          Set-Content -LiteralPath (Join-Path $stage 'TEST-BUILD.txt') -Encoding utf8 -Value @(
+            'Chest v0.6.9 test build. This is not a GitHub release.'
+            ''
+            'Unzip this download, then double-click Chest.exe.'
+            'Windows with .NET Framework 4.8 is required.'
+          )
+          New-Item -ItemType Directory -Path preview-out | Out-Null
+          Copy-Item -LiteralPath $stage -Destination (Join-Path 'preview-out' 'Chest') -Recurse
+
+      - name: Upload test build
+        uses: actions/upload-artifact@v4
+        with:
+          name: Chest-v0.6.9-test
+          path: preview-out/Chest
+          if-no-files-found: error
